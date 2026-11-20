@@ -81,11 +81,24 @@ case "$COMPONENT" in
     set_env API_IMAGE "$API"
     set_env MIGRATOR_IMAGE "$MIGRATOR"
 
-    # Step 6 tilføjer backup af prod-databasen her, før migrationen
+    # Backup før migrationen. Fejler en migration halvvejs, kan databasen gendannes herfra.
+    # Den tages også på dev, så koden er testet, før den bruges på prod.
+    BACKUP_DIR="/var/backups/risk"
+    BACKUP="$BACKUP_DIR/$ENV_NAME-$(date +%Y%m%dT%H%M%S).dump"
+    install -d -m 700 "$BACKUP_DIR"
+    log "tager backup af databasen: $BACKUP"
+    if ! compose exec -T db pg_dump -U postgres -d risk -Fc > "$BACKUP"; then
+      rm -f "$BACKUP"
+      cp -p "$ENV_FILE.previous" "$ENV_FILE"
+      die "backup fejlede - deploy afbrudt"
+    fi
+    # Behold de 10 nyeste backups pr. miljø
+    ls -1t "$BACKUP_DIR/$ENV_NAME"-*.dump | tail -n +11 | xargs -r rm -f --
+    
     log "kører migrationer"
     if ! compose run --rm -T migrator; then
       cp -p "$ENV_FILE.previous" "$ENV_FILE"
-      die "migrationen fejlede - API'et er ikke ændret"
+      die "migrationen fejlede - API'et er ikke ændret. Backup: $BACKUP"
     fi
 
     log "starter ny API-version"
