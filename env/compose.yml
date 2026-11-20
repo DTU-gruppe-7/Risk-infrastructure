@@ -1,0 +1,100 @@
+name: risk-${ENV_NAME:?ENV_NAME mangler}
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: postgres:17-alpine
+    <<: *hardening
+    user: "70:70"
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: risk
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, db_migrator_password, db_app_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "risk"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: ${DB_MEM_LIMIT:-256m}
+    pids_limit: 200
+
+  migrator:
+    image: ${MIGRATOR_IMAGE:?MIGRATOR_IMAGE mangler}
+    <<: *hardening
+    profiles: [migrate]
+    environment:
+      DOTNET_BUNDLE_EXTRACT_BASE_DIR: /tmp
+    secrets:
+      - source: migrator_connection
+        target: ConnectionStrings__Default
+    tmpfs: [/tmp]
+    networks: [backend]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    pids_limit: 100
+
+  api:
+    image: ${API_IMAGE:?API_IMAGE mangler}
+    <<: *hardening
+    container_name: risk-${ENV_NAME}-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Jwt__Issuer: ${PUBLIC_URL:?PUBLIC_URL mangler}
+      Jwt__Audience: risk-${ENV_NAME}
+      ReverseProxy__Network: ${EDGE_SUBNET:?EDGE_SUBNET mangler}
+    secrets:
+      - source: api_connection
+        target: ConnectionStrings__Default
+      - source: jwt_key
+        target: Jwt__Key
+    tmpfs: [/tmp]
+    networks: [backend, edge]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: ${API_MEM_LIMIT:-384m}
+    pids_limit: 200
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE mangler}
+    <<: *hardening
+    container_name: risk-${ENV_NAME}-frontend
+    restart: unless-stopped
+    tmpfs: [/tmp]
+    networks: [edge]
+    mem_limit: 64m
+    pids_limit: 50
+
+networks:
+  backend:
+    internal: true
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?EDGE_NETWORK mangler}
+
+volumes:
+  pgdata:
+
+secrets:
+  postgres_password:    { file: ./secrets/postgres_password }
+  db_migrator_password: { file: ./secrets/db_migrator_password }
+  db_app_password:      { file: ./secrets/db_app_password }
+  migrator_connection:  { file: ./secrets/migrator_connection }
+  api_connection:       { file: ./secrets/api_connection }
+  jwt_key:              { file: ./secrets/jwt_key }

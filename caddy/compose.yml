@@ -1,0 +1,46 @@
+name: risk-caddy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: risk-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+      - "8443:8443"
+      - "8443:8443/udp"
+    environment:
+      SERVER_IP: ${SERVER_IP:?SERVER_IP mangler i .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge-prod
+      - edge-dev
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 100
+
+networks:
+  edge-prod:
+    name: risk-edge-prod
+    ipam:
+      config:
+        - subnet: 10.30.1.0/24
+  edge-dev:
+    name: risk-edge-dev
+    ipam:
+      config:
+        - subnet: 10.30.2.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

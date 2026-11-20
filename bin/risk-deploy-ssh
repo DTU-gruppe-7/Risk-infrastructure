@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Forced command for deploy-brugerens SSH-nøgler (se authorized_keys).
+# Miljø ($1) og komponent ($2) er låst af nøglen. Klienten kan kun sende digests.
+set -euo pipefail
+read -r -a ARGS <<< "${SSH_ORIGINAL_COMMAND:-}"
+exec sudo -n /opt/risk/bin/risk-deploy "$1" "$2" "${ARGS[@]}"

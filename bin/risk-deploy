@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Deployer signerede images til ét miljø. Kaldes som root via sudo fra risk-deploy-ssh.
+#   risk-deploy <dev|prod> backend  <api-digest> <migrator-digest>
+#   risk-deploy <dev|prod> frontend <frontend-digest>
+set -euo pipefail
+umask 077
+
+REGISTRY="ghcr.io/dtu-gruppe-7"
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
+LOG_FILE="/var/log/risk-deploy.log"
+
+ENV_NAME="${1:-}"
+COMPONENT="${2:-}"
+
+log() { printf '%s [%s/%s] %s\n' "$(date -Is)" "$ENV_NAME" "$COMPONENT" "$*" | tee -a "$LOG_FILE" >&2; }
+die() { log "FEJL: $*"; exit 1; }
+
+# ---------- Validér input (skriv aldrig rå input i loggen) ----------
+case "$ENV_NAME" in dev|prod) ;; *) ENV_NAME="?"; die "ukendt miljø" ;; esac
+case "$COMPONENT" in
+  backend)  EXPECTED=2; REPO="Risk-backend" ;;
+  frontend) EXPECTED=1; REPO="Risk-frontend" ;;
+  *) COMPONENT="?"; die "ukendt komponent" ;;
+esac
+shift 2
+[[ $# -eq $EXPECTED ]] || die "forventede $EXPECTED digest(s), fik $#"
+for digest in "$@"; do
+  [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || die "ugyldig digest"
+done
+
+# Kun images bygget af CD-workflowet på develop i vores eget repo accepteres
+IDENTITY="https://github.com/DTU-gruppe-7/$REPO/.github/workflows/cd.yml@refs/heads/develop"
+
+DIR="/opt/risk/$ENV_NAME"
+ENV_FILE="$DIR/.env"
+compose() { docker compose -f "$DIR/compose.yml" "$@"; }
+
+# ---------- Kun én deploy ad gangen pr. miljø ----------
+exec 9>"/run/lock/risk-deploy-$ENV_NAME.lock"
+flock -w 600 9 || die "en anden deploy til $ENV_NAME kører stadig"
+
+verify_and_pull() {
+  log "verificerer signatur: $1"
+  local out
+  if ! out=$(cosign verify "$1" \
+      --certificate-identity "$IDENTITY" \
+      --certificate-oidc-issuer "$OIDC_ISSUER" 2>&1 >/dev/null); then
+    log "$out"
+    die "signaturen kunne ikke verificeres - afviser image"
+  fi
+  docker pull --quiet "$1" >/dev/null || die "kunne ikke hente $1"
+}
+
+set_env() { sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; }
+
+wait_healthy() {
+  for _ in $(seq 1 30); do
+    docker exec risk-caddy wget -qO /dev/null -T 3 "$1" 2>/dev/null && return 0
+    sleep 2
+  done
+  return 1
+}
+
+rollback() {  # $1 = service, $2 = health-url
+  log "ruller $1 tilbage til forrige version"
+  cp -p "$ENV_FILE.previous" "$ENV_FILE"
+  compose up -d --no-deps "$1"
+  if wait_healthy "$2"; then log "rollback OK"; else log "ADVARSEL: forrige version er heller ikke sund"; fi
+}
+
+cp -p "$ENV_FILE" "$ENV_FILE.previous"
+
+case "$COMPONENT" in
+  backend)
+    API="$REGISTRY/risk-api@$1"
+    MIGRATOR="$REGISTRY/risk-migrator@$2"
+    HEALTH="http://risk-$ENV_NAME-api:8080/readyz"
+
+    verify_and_pull "$API"
+    verify_and_pull "$MIGRATOR"
+    set_env API_IMAGE "$API"
+    set_env MIGRATOR_IMAGE "$MIGRATOR"
+
+    # Step 6 tilføjer backup af prod-databasen her, før migrationen
+    log "kører migrationer"
+    if ! compose run --rm -T migrator; then
+      cp -p "$ENV_FILE.previous" "$ENV_FILE"
+      die "migrationen fejlede - API'et er ikke ændret"
+    fi
+
+    log "starter ny API-version"
+    compose up -d --no-deps api
+    if ! wait_healthy "$HEALTH"; then
+      rollback api "$HEALTH"
+      die "ny API-version blev ikke sund"
+    fi
+    ;;
+
+  frontend)
+    FRONTEND="$REGISTRY/risk-frontend@$1"
+    HEALTH="http://risk-$ENV_NAME-frontend:8080/healthz"
+
+    verify_and_pull "$FRONTEND"
+    set_env FRONTEND_IMAGE "$FRONTEND"
+
+    log "starter ny frontend-version"
+    compose up -d --no-deps frontend
+    if ! wait_healthy "$HEALTH"; then
+      rollback frontend "$HEALTH"
+      die "ny frontend-version blev ikke sund"
+    fi
+    ;;
+esac
+
+log "deploy OK: $*"
+docker image prune -f >/dev/null
