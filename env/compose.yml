@@ -58,13 +58,20 @@ services:
       Jwt__Issuer: ${PUBLIC_URL:?PUBLIC_URL mangler}
       Jwt__Audience: risk-${ENV_NAME}
       ReverseProxy__Network: ${EDGE_SUBNET:?EDGE_SUBNET mangler}
+      # Metrics sendes med OTLP til Prometheus i monitoring-projektet
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://risk-prometheus:9090/api/v1/otlp
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_SERVICE_NAME: risk-api
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENV_NAME}
+      OTEL_METRIC_EXPORT_INTERVAL: "15000"
     secrets:
       - source: api_connection
         target: ConnectionStrings__Default
       - source: jwt_key
         target: Jwt__Key
     tmpfs: [/tmp]
-    networks: [backend, edge]
+    # Metrics er miljøets eget netværk til Prometheus
+    networks: [backend, edge, metrics]
     depends_on:
       db:
         condition: service_healthy
@@ -87,6 +94,10 @@ networks:
   edge:
     external: true
     name: ${EDGE_NETWORK:?EDGE_NETWORK mangler}
+  # Oprettes af monitoring/compose.yml, som derfor skal startes først
+  metrics:
+    external: true
+    name: ${METRICS_NETWORK:?METRICS_NETWORK mangler}
 
 volumes:
   pgdata:

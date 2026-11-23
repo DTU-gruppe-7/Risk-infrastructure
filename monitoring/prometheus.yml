@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 30s
+
+otlp:
+  # Miljøet bliver et label (deployment_environment_name), så dev og prod kan skilles ad.
+  promote_resource_attributes:
+    - deployment.environment.name
+
+storage:
+  tsdb:
+    # Anbefalet ved OTLP, hvor målinger kan ankomme lidt forskudt.
+    out_of_order_time_window: 30m
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

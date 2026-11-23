@@ -1,0 +1,28 @@
+# Tilføjes NEDERST i /etc/ssh/sshd_config på serveren, ikke i /etc/ssh/sshd_config.d/.
+#
+# Serveren tillader som udgangspunkt ingen SSH-tunneller. Blokken åbner for præcis én:
+# admin-brugeren "user" må lave en lokal tunnel, og kun til Grafana på serveren selv (port 3000).
+# deploy og alle andre brugere har stadig ingen tunneller.
+#
+# Blokken skal stå nederst, fordi en Match-blok gælder for alt, der står under den. Filerne i
+# sshd_config.d/ bliver læst øverst i hovedfilen, så en Match-blok dér kunne få resten af
+# opsætningen til kun at gælde for "user".
+#
+# Behold den nuværende SSH-forbindelse åben, mens ændringen laves og testes.
+#
+#   sudo sshd -t
+#   sudo sshd -T -C user=user,host=localhost,addr=127.0.0.1 | grep -iE 'allowtcpforwarding|disableforwarding|permitopen'
+#   sudo sshd -T -C user=deploy,host=localhost,addr=127.0.0.1 | grep -iE 'allowtcpforwarding|disableforwarding'
+#   sudo systemctl reload ssh
+#
+# For "user" skal der stå "allowtcpforwarding local" og "permitopen localhost:3000 127.0.0.1:3000".
+# For "deploy" skal tunneller stadig være slået fra.
+#
+# Tunnellen åbnes fra egen maskine med:
+#   ssh -N -L 3000:localhost:3000 user@<SERVER_IP>
+
+# Opgave 9: Kun admin-brugeren må lave en lokal tunnel, og kun til Grafana på serveren selv.
+Match User user
+    DisableForwarding no
+    AllowTcpForwarding local
+    PermitOpen localhost:3000 127.0.0.1:3000
