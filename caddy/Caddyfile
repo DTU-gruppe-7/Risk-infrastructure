@@ -31,10 +31,15 @@
 
 # {args[0]} = API-container, {args[1]} = frontend-container
 (routes) {
+	@backend path /api/* /hubs/*
 	handle @backend {
 		# API'et sender JSON og skal aldrig vises som en side. Frontendens CSP kommer fra nginx.
 		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		reverse_proxy {args[0]}:8080
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy {args[1]}:8080
 	}
 }
 
