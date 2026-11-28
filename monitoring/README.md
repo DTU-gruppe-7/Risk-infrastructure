@@ -104,7 +104,7 @@ Samme Brevo-konto som API'ets mails (se "Mails fra API'et" i [README.md](../READ
 
 Brevo kræver ikke eget domæne, så alarmerne kan gå direkte til hele gruppen. Serverens IP skal være godkendt under **Security → Authorised IPs**, ligesom for API'et.
 
-Oppetidstjekket i `Risk-backend` (`uptime.yml`) sender stadig via Resends HTTP-API fra GitHub Actions. Brevos godkendte IP'er passer ikke til GitHub-runnere, der skifter IP. Mails om nedetid når derfor kun Resend-kontoens ejer, så lav en regel for videresendelse i den indbakke.
+Oppetidstjekket i `Risk-backend` (`uptime.yml`) bruger ikke Brevo. Det kører på GitHubs servere, hvis IP skifter, og Brevo tager kun imod fra godkendte IP'er. Ved nedetid opretter det i stedet issuet "Nedetid: prod" (eller dev) og tildeler det dem i repo-variablen `ALERT_ASSIGNEES` (GitHub-brugernavne, adskilt med komma). GitHub mailer dem, når issuet oprettes, og når det lukkes igen.
 
 ### Test
 
