@@ -31,13 +31,10 @@
 
 # {args[0]} = API-container, {args[1]} = frontend-container
 (routes) {
-	@backend path /api/* /hubs/*
 	handle @backend {
+		# API'et sender JSON og skal aldrig vises som en side. Frontendens CSP kommer fra nginx.
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		reverse_proxy {args[0]}:8080
-	}
-	handle {
-		encode zstd gzip
-		reverse_proxy {args[1]}:8080
 	}
 }
 
@@ -45,7 +42,6 @@
 https://{$SERVER_IP} {
 	import tls_ip
 	import security_headers
-	header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 	import routes risk-prod-api risk-prod-frontend
 }
 
@@ -53,6 +49,5 @@ https://{$SERVER_IP} {
 https://{$SERVER_IP}:8443 {
 	import tls_ip
 	import security_headers
-	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 	import routes risk-dev-api risk-dev-frontend
 }
