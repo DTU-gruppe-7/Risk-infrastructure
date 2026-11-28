@@ -68,6 +68,35 @@ rollback() {  # $1 = service, $2 = health-url
   if wait_healthy "$2"; then log "rollback OK"; else log "ADVARSEL: forrige version er heller ikke sund"; fi
 }
 
+# Ryd op i vores egne images. `docker image prune -f` fjerner dem ikke, fordi de er hentet
+# med digest og derfor ikke tæller som dangling. Behold alt, der står i .env eller
+# .env.previous i dev eller prod: de kørende versioner og dem, rollback skal bruge.
+cleanup_images() {
+  local other keep old
+  other=prod; [[ "$ENV_NAME" == prod ]] && other=dev
+  # En deploy til det andet miljø kan have hentet et image, der endnu ikke står i dens .env
+  exec 8>"/run/lock/risk-deploy-$other.lock"
+  if ! flock -n 8; then
+    log "springer oprydning af images over: en deploy til $other kører"
+    exec 8>&-; return 0
+  fi
+  keep=$(cat /opt/risk/{dev,prod}/.env /opt/risk/{dev,prod}/.env.previous 2>/dev/null \
+           | sed -n 's/^\(API\|MIGRATOR\|FRONTEND\)_IMAGE=//p' | sort -u || true)
+  if [[ -z "$keep" ]]; then
+    log "ADVARSEL: fandt ingen images at beholde - springer oprydning af images over"
+    exec 8>&-; return 0
+  fi
+  old=$(docker image ls --digests --format '{{.Repository}}@{{.Digest}}' \
+          | grep "^$REGISTRY/risk-" | sort -u | grep -vxF -f <(printf '%s\n' "$keep") || true)
+  if [[ -n "$old" ]]; then
+    # Et image, en container stadig bruger, kan ikke slettes. Det er i orden og stopper ikke deployet.
+    xargs docker image rm <<<"$old" >/dev/null 2>&1 || true
+    log "oprydning: $(wc -l <<<"$old") gamle images fundet, $(docker image ls --digests --format '{{.Repository}}@{{.Digest}}' | grep -cxF -f <(printf '%s\n' "$old") || true) kunne ikke slettes"
+  fi
+  exec 8>&-
+  docker image prune -f >/dev/null
+}
+
 cp -p "$ENV_FILE" "$ENV_FILE.previous"
 
 case "$COMPONENT" in
@@ -126,4 +155,4 @@ case "$COMPONENT" in
 esac
 
 log "deploy OK: $*"
-docker image prune -f >/dev/null
+cleanup_images
