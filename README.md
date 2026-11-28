@@ -25,7 +25,7 @@ Genstart `npm run dev` bagefter. Data på dev deles med resten af gruppen.
 
 | I repoet | På serveren | Hvad |
 | --- | --- | --- |
-| `caddy/` | `/opt/risk/caddy/` | Den eneste indgang udefra. TLS, security headers og routing til de to miljøer |
+| `caddy/compose.yml`, `caddy/conf/Caddyfile` | `/opt/risk/caddy/` | Den eneste indgang udefra. TLS, security headers og routing til de to miljøer. Mappen `conf/` mountes som `/etc/caddy`, så `caddy reload` ser en ny fil |
 | `env/compose.yml`, `env/initdb/` | `/opt/risk/dev/` og `/opt/risk/prod/` | Ét compose-projekt pr. miljø: database, API og frontend. Samme fil til begge |
 | `env/.env.example` | `/opt/risk/<miljø>/.env` | Miljøets indstillinger. Images sættes af `risk-deploy` |
 | `bin/gen-secrets.sh` | køres én gang pr. miljø | Laver `/opt/risk/<miljø>/secrets/` |
@@ -34,6 +34,7 @@ Genstart `npm run dev` bagefter. Data på dev deles med resten af gruppen.
 | `system/sudoers.d/risk-deploy` | `/etc/sudoers.d/risk-deploy` | `deploy` må kun køre `risk-deploy` som root |
 | `system/authorized_keys.example` | `/home/deploy/.ssh/authorized_keys` | Én nøgle pr. miljø og komponent |
 | `system/sshd_config-grafana-tunnel.txt` | nederst i `/etc/ssh/sshd_config` | Den eneste tilladte SSH-tunnel (til Grafana) |
+| `system/journald.conf.d/risk-size.conf` | `/etc/systemd/journald.conf.d/risk-size.conf` | Journalen må højst fylde 200 MB (cirka en måneds logs). Uden grænsen bruger journald 10 % af disken |
 | `monitoring/` | `/opt/risk/monitoring/` | Prometheus og Grafana. Se [monitoring/README.md](monitoring/README.md) |
 | `dora/`, `.github/workflows/dora.yml` | kører på GitHub | DORA-tallene hver mandag |
 
@@ -61,6 +62,14 @@ scp -r caddy env bin system monitoring user@<SERVER_IP>:~/risk-infra/
 Filerne skal have LF-linjeskift. `.gitattributes` sørger for det i git, men tjek scripts, der er redigeret på
 Windows (se "En ændring ud på serveren" nedenfor).
 
+Begræns journalen, før disken når at fylde op:
+
+```bash
+sudo install -D -o root -g root -m 644 ~/risk-infra/system/journald.conf.d/risk-size.conf /etc/systemd/journald.conf.d/risk-size.conf
+sudo systemctl restart systemd-journald
+systemd-analyze cat-config systemd/journald.conf | grep SystemMaxUse   # skal vise 200M fra risk-size.conf
+```
+
 ### 3. Monitoring
 
 Monitoring skal startes først, fordi det opretter netværkene `risk-metrics-dev` og `risk-metrics-prod`, som
@@ -69,8 +78,9 @@ miljøernes API'er sender metrics på. Følg "Opsætning på serveren" i [monito
 ### 4. Caddy
 
 ```bash
-sudo install -d /opt/risk/caddy
-sudo install -o root -g root -m 644 ~/risk-infra/caddy/compose.yml ~/risk-infra/caddy/Caddyfile /opt/risk/caddy/
+sudo install -d /opt/risk/caddy /opt/risk/caddy/conf
+sudo install -o root -g root -m 644 ~/risk-infra/caddy/compose.yml /opt/risk/caddy/
+sudo install -o root -g root -m 644 ~/risk-infra/caddy/conf/Caddyfile /opt/risk/caddy/conf/
 printf 'SERVER_IP=%s\n' '<SERVER_IP>' | sudo tee /opt/risk/caddy/.env >/dev/null
 sudo docker compose -f /opt/risk/caddy/compose.yml up -d
 ```
@@ -216,11 +226,15 @@ forkert script aldrig når at køre som root:
    grep -c $'\r' ~/risk-deploy                    # skal give 0 (ingen Windows-linjeskift)
    ```
 
+   `scp` kopierer arbejdskopien, ikke det, der er committet. En editor på Windows kan gemme CRLF, selvom git
+   har LF. Giver `grep` mere end 0, så hent filen frisk fra git lokalt (`Remove-Item <fil>; git checkout -- <fil>`)
+   og kopiér den igen.
+
 3. Installér den med root som ejer, og sammenlign med repoet:
 
    ```bash
    sudo install -o root -g root -m 755 ~/risk-deploy /opt/risk/bin/risk-deploy && rm ~/risk-deploy
-   sha256sum /opt/risk/bin/risk-deploy           # på serveren
+   sudo sha256sum /opt/risk/bin/risk-deploy      # på serveren (/opt/risk kan kun læses af root)
    sha256sum bin/risk-deploy                     # lokalt: skal give det samme
    ```
 
@@ -229,11 +243,44 @@ forkert script aldrig når at køre som root:
 | Ændret fil | Aktiveres med |
 | --- | --- |
 | `bin/risk-deploy`, `bin/risk-deploy-ssh` | Ingenting. Bruges ved næste deploy |
-| `caddy/Caddyfile` | `sudo docker exec risk-caddy caddy validate --config /etc/caddy/Caddyfile` og derefter `sudo docker exec risk-caddy caddy reload --config /etc/caddy/Caddyfile` |
-| `caddy/compose.yml` | `sudo docker compose -f /opt/risk/caddy/compose.yml up -d` |
-| `env/compose.yml` | Kopiér til både `/opt/risk/dev/` og `/opt/risk/prod/`, og kør `sudo docker compose -f /opt/risk/<miljø>/compose.yml up -d` for hvert miljø |
-| `monitoring/…` | Se [monitoring/README.md](monitoring/README.md) |
+| `caddy/conf/Caddyfile` | Se "Caddyfile" herunder. Valider den nye fil, *før* den installeres |
+| `caddy/compose.yml` | `sudo docker compose -f /opt/risk/caddy/compose.yml up -d`. Containeren laves om, og dev og prod er nede i et par sekunder |
+| `env/compose.yml` | Dev først: installér i `/opt/risk/dev/`, kør `sudo docker compose -f /opt/risk/dev/compose.yml config -q` og `… up -d`, og tjek dev. Derefter prod. Ændres Postgres-imaget, laves databasen om: API'et mister forbindelsen i nogle sekunder, men data ligger i volumen |
+| `system/journald.conf.d/risk-size.conf` | Installér i `/etc/systemd/journald.conf.d/`, og kør `sudo systemctl restart systemd-journald` |
 | `system/sudoers.d/risk-deploy` | Installér med `-m 440`, og kør `sudo visudo -c` |
+| `monitoring/…` | Se [monitoring/README.md](monitoring/README.md). `up -d` laver ikke containeren om, når kun `prometheus.yml` eller Grafanas provisioning er ændret |
+
+#### Caddyfile
+
+Caddy mounter mappen `/opt/risk/caddy/conf` og ikke selve filen. En bind mount af en enkelt fil følger
+filens inode, og `install` laver en ny fil med en ny inode. Containeren ville så blive ved med at se den gamle
+fil, og både `caddy validate` og `caddy reload` inde i containeren ville tjekke den gamle fil og melde OK.
+Det skete den 28. november 2026: en fejl i den nye fil blev først opdaget ved en genstart, og dev og prod var
+nede i cirka 5 minutter.
+
+```bash
+# 1. Valider den NYE fil i en midlertidig container med samme image som caddy/compose.yml
+grep -c $'\r' ~/Caddyfile                                           # skal give 0
+sudo docker run --rm -e SERVER_IP=<SERVER_IP> -v ~/Caddyfile:/etc/caddy/Caddyfile:ro \
+  "$(sudo docker inspect risk-caddy --format '{{.Config.Image}}')" caddy validate --config /etc/caddy/Caddyfile
+
+# 2. Installér og genindlæs. Ingen nedetid
+sudo install -o root -g root -m 644 ~/Caddyfile /opt/risk/caddy/conf/Caddyfile && rm ~/Caddyfile
+sudo docker exec risk-caddy sha256sum /etc/caddy/Caddyfile          # skal være den nye fil
+sudo docker exec risk-caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+#### Images, der er pinnet
+
+Caddy, Postgres, Prometheus og Grafana er pinnet til digest i compose-filerne (`<navn>:<version>@sha256:…`).
+De får derfor ikke sikkerhedsopdateringer af sig selv, og repoet har ingen Dependabot. Dependabot kunne godt
+holde compose-filerne opdateret, men det koster Actions-minutter i et privat repo. En opdatering laves i hånden:
+
+1. Find digesten for den nye version: `docker buildx imagetools inspect <navn>:<version>` (linjen `Digest:`).
+2. Ret compose-filen, og aktivér den efter tabellen ovenfor. Dev først for `env/compose.yml`.
+
+Images fra GHCR (API, migrator og frontend) er ikke med her. De sættes af `risk-deploy`, og `risk-deploy`
+sletter gamle versioner selv: den beholder de images, der står i `.env` og `.env.previous` i begge miljøer.
 
 *Kendt begrænsning:* Intet sikrer, at serveren og repoet er ens. En ændring direkte på serveren bliver ikke
 opdaget. Ret derfor altid i repoet først, og kopiér derfra.
@@ -244,9 +291,12 @@ opdaget. Ret derfor altid i repoet først, og kopiér derfra.
 ligger i `/var/backups/risk/<miljø>-<tidspunkt>.dump` med rettighederne 600, og de 10 nyeste gemmes pr.
 miljø. Kun root kan læse mappen, fordi backupperne indeholder emails og password-hashes.
 
-> **Ikke afprøvet endnu.** Fremgangsmåden er skrevet ud fra, hvordan backupperne laves. Den afprøves første
-> gang i opgave 23 ved at lægge en prod-backup ind i testprojektet `risk-migtest`, og README'en rettes, hvis
-> noget ikke passer.
+> **Ikke afprøvet.** Fremgangsmåden er skrevet ud fra, hvordan backupperne laves. Testen i opgave 23 blev
+> fravalgt, fordi prods database var tom. Fejlen med `<` herunder blev fundet ved gennemlæsning og er rettet.
+> Afprøv gendannelsen på en kopi, før der er rigtige brugere på prod.
+
+Alle kommandoer læser backuppen med `sudo cat … |`. En omdirigering som `sudo docker … < "$BACKUP"` virker
+ikke: `<` udføres af din egen shell og ikke af `sudo`, og din bruger må ikke læse `/var/backups/risk`.
 
 ### Typisk situation: en migration fejlede halvvejs
 
@@ -264,8 +314,7 @@ tilbage til den forrige version. API'et kører stadig, men databasen kan være h
 2. Tjek, at filen kan læses, før noget slettes:
 
    ```bash
-   sudo pg_restore --list "$BACKUP" | head    # kræver postgresql-client på serveren, ellers:
-   sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db pg_restore --list < "$BACKUP" | head
+   sudo cat "$BACKUP" | sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db pg_restore --list | head
    ```
 
 3. Stop API'et, så ingen forbindelser holder databasen åben:
@@ -276,18 +325,19 @@ tilbage til den forrige version. API'et kører stadig, men databasen kan være h
 
 4. Gendan. `--create --clean` sletter databasen `risk` og laver den igen ud fra backuppen, inklusive ejer
    (`risk_migrator`) og rettigheder. Det fjerner også tabeller, som en halv migration nåede at oprette.
-   Rollerne er fælles for hele serveren og ligger ikke i backuppen, men de findes i forvejen.
+   Rollerne (`risk_migrator` og `risk_app`) ligger ikke i backuppen. De hører til miljøets egen
+   Postgres-instans og findes i forvejen, fordi `initdb/01-roles.sh` oprettede dem, da volumen var ny.
 
    ```bash
-   sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db \
-     pg_restore -U postgres -d postgres --create --clean --if-exists --exit-on-error < "$BACKUP"
+   sudo cat "$BACKUP" | sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db \
+     pg_restore -U postgres -d postgres --create --clean --if-exists --exit-on-error
    ```
 
 5. Tjek data, og start API'et igen:
 
    ```bash
    sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db \
-     psql -U postgres -d risk -c 'select count(*) from users' \
+     psql -U postgres -d risk -c 'select count(*) from "AspNetUsers"' \
                               -c 'select "MigrationId" from "__EFMigrationsHistory" order by 1 desc limit 3'
    sudo docker compose -f /opt/risk/$ENV/compose.yml up -d --no-deps api
    curl -fsS https://<SERVER_IP>/api/map >/dev/null && echo OK    # :8443 for dev

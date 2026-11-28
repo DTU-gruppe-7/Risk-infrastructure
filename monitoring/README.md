@@ -153,7 +153,15 @@ Derefter skal hvert miljø have `METRICS_NETWORK` i sin `.env` (`risk-metrics-de
 sudo docker compose -f /opt/risk/<dev|prod>/compose.yml up -d --no-deps api
 ```
 
-Ændringer i `compose.yml` eller `prometheus.yml` kopieres op og aktiveres med `sudo docker compose -f /opt/risk/monitoring/compose.yml up -d`. Prometheus-data og Grafana-opsætningen ligger i volumes og overlever, at containerne bliver lavet om.
+Ændringer kopieres op og aktiveres sådan. Prometheus-data og Grafana-opsætningen ligger i volumes og overlever, at containerne bliver lavet om eller genstartet.
+
+| Ændret fil | Aktiveres med |
+| --- | --- |
+| `compose.yml` | `sudo docker compose -f /opt/risk/monitoring/compose.yml up -d` |
+| `prometheus.yml` | `sudo docker restart risk-prometheus` |
+| `grafana/provisioning/…` | `sudo docker restart risk-grafana` |
+
+`up -d` laver kun en container om, når dens indstillinger i `compose.yml` er ændret. Er det kun `prometheus.yml` eller provisioning-filerne, der er nye, sker der ingenting. `prometheus.yml` er desuden mountet som en enkelt fil, og den følger filens inode: Efter `install` ser den kørende container stadig den gamle fil, indtil den genstartes (se "Caddyfile" i [README.md](../README.md)). Grafana læser provisioning ved opstart. Det kan også ske via admin-API'et, men en genstart er det enkleste.
 
 ## Fejlsøgning
 
