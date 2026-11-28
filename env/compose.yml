@@ -64,11 +64,19 @@ services:
       OTEL_SERVICE_NAME: risk-api
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENV_NAME}
       OTEL_METRIC_EXPORT_INTERVAL: "15000"
+      # Mails med bekræftelse og nulstilling af password, via Brevos HTTP-API (port 443).
+      # Linkene i mailene peger på PUBLIC_URL. API'et starter ikke, hvis noget mangler.
+      Email__Provider: Brevo
+      Email__PublicUrl: ${PUBLIC_URL:?PUBLIC_URL mangler}
+      Email__FromAddress: ${MAIL_FROM:?MAIL_FROM mangler i .env}
+      Email__FromName: Risk
     secrets:
       - source: api_connection
         target: ConnectionStrings__Default
       - source: jwt_key
         target: Jwt__Key
+      - source: brevo_api_key
+        target: Email__Brevo__ApiKey
     tmpfs: [/tmp]
     # Metrics er miljøets eget netværk til Prometheus
     networks: [backend, edge, metrics]
@@ -109,3 +117,5 @@ secrets:
   migrator_connection:  { file: ./secrets/migrator_connection }
   api_connection:       { file: ./secrets/api_connection }
   jwt_key:              { file: ./secrets/jwt_key }
+  # Lægges ind i hånden (se README, "Mails fra API'et"). gen-secrets.sh kan ikke lave den.
+  brevo_api_key:        { file: ./secrets/brevo_api_key }

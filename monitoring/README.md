@@ -40,7 +40,7 @@ API'et sender:
 - SignalR: aktive forbindelser
 - Rate limiting: tilladte og afviste forsøg på login og registrering
 - .NET-runtime: hukommelse, garbage collection og tråde
-- `risk_auth_login_attempts_total` med labelet `result`: `success`, `wrong_password`, `unknown_email` eller `locked_out`. Tælleren har kun resultatet som label, aldrig email eller bruger-id.
+- `risk_auth_login_attempts_total` med labelet `result`: `success`, `wrong_password`, `unknown_email`, `locked_out` eller `email_not_confirmed` (rigtigt password, men emailen er ikke bekræftet endnu). Tælleren har kun resultatet som label, aldrig email eller bruger-id.
 
 ## Adgang til Grafana
 
@@ -83,7 +83,7 @@ Dashboardet filtrerer også på labelet `instance`. Hvis graferne er tomme, så 
 
 Reglen ligger i `grafana/provisioning/alerting/alerting.yml` sammen med modtagerne (`risk-mail`) og routingen.
 
-- Grafana tjekker hvert minut, om der har været **mere end 20 fejlede loginforsøg på 5 minutter** i et miljø. Fejlede forsøg er alle resultater undtagen `success`: forkert password, ukendt email og låst konto.
+- Grafana tjekker hvert minut, om der har været **mere end 20 fejlede loginforsøg på 5 minutter** i et miljø. Fejlede forsøg er forkert password, ukendt email og låst konto. `email_not_confirmed` tæller ikke med, fordi passwordet var rigtigt.
 - Er der det, sendes en mail med miljøet, antallet og kommandoen til at finde forsøgene i API'ets log.
 - Er alarmen stadig aktiv, gentages mailen hver 4. time. Når den stopper, kommer der en mail om, at den er løst.
 - Ingen loginforsøg giver ingen data. Det er ikke en alarm (`noDataState: OK`).

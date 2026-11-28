@@ -39,7 +39,7 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              expr: sum by (deployment_environment_name) (increase(risk_auth_login_attempts_total{result!="success"}[5m]))
+              expr: sum by (deployment_environment_name) (increase(risk_auth_login_attempts_total{result!~"success|email_not_confirmed"}[5m]))
               instant: true
               range: false
           - refId: B
