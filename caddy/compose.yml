@@ -2,7 +2,7 @@ name: risk-caddy
 
 services:
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
     container_name: risk-caddy
     restart: unless-stopped
     ports:
@@ -14,7 +14,8 @@ services:
     environment:
       SERVER_IP: ${SERVER_IP:?SERVER_IP mangler i .env}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Mappen og ikke filen: en enkelt fil følger inoden, så containeren ville ikke se en ny fil
+      - ./conf:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:
