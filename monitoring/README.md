@@ -90,16 +90,21 @@ Reglen ligger i `grafana/provisioning/alerting/alerting.yml` sammen med modtager
 
 Grafana udfylder `${...}` i filen med miljøvariabler. Grafanas egne skabeloner (`$labels`, `$values`) skal stå med ét `$` og bliver ikke rørt.
 
-### Mail via Resend
+### Mail via Brevo
+
+Samme Brevo-konto som API'ets mails (se "Mails fra API'et" i [README.md](../README.md)), men via SMTP i stedet for HTTP-API'et, fordi Grafana kun kan sende med SMTP.
 
 | Indstilling | Værdi | Hvor |
 | --- | --- | --- |
-| Server | `smtp.resend.com:2587` med STARTTLS | `compose.yml`. Universitetsnettet blokerer port 587 og 465. |
-| Bruger | `resend` | `compose.yml` |
-| Password | En API-nøgle fra Resend med kun "Sending access" | `secrets/resend_api_key`, ejet af 472 med rettigheder 400 |
-| Afsender og modtagere | `ALERT_FROM` og `ALERT_EMAILS` (semikolon-adskilt) | `/opt/risk/monitoring/.env`, ikke i git. Se `.env.example`. |
+| Server | `smtp-relay.brevo.com:2525` med STARTTLS | `compose.yml`. Universitetsnettet blokerer port 587 og 465. |
+| Bruger | Kontoens SMTP-login, fx `abc123@smtp-brevo.com` | `BREVO_SMTP_LOGIN` i `/opt/risk/monitoring/.env` |
+| Password | En SMTP-nøgle fra Brevo (**SMTP & API → SMTP**), ikke API-nøglen | `secrets/brevo_smtp_key`, ejet af 472 med rettigheder 400 |
+| Afsender | `ALERT_FROM`: en afsender, der er verificeret i Brevo | `/opt/risk/monitoring/.env`, ikke i git |
+| Modtagere | `ALERT_EMAILS`, adskilt med semikolon, fx `a@example.com;b@example.com` | `/opt/risk/monitoring/.env`, ikke i git |
 
-Uden et domæne, der er verificeret hos Resend, skal afsenderen være `onboarding@resend.dev`, og så kan der kun sendes til den adresse, Resend-kontoen er oprettet med. Lav en regel for videresendelse i den indbakke, så resten af gruppen også får alarmerne.
+Brevo kræver ikke eget domæne, så alarmerne kan gå direkte til hele gruppen. Serverens IP skal være godkendt under **Security → Authorised IPs**, ligesom for API'et.
+
+Oppetidstjekket i `Risk-backend` (`uptime.yml`) sender stadig via Resends HTTP-API fra GitHub Actions. Brevos godkendte IP'er passer ikke til GitHub-runnere, der skifter IP. Mails om nedetid når derfor kun Resend-kontoens ejer, så lav en regel for videresendelse i den indbakke.
 
 ### Test
 
@@ -125,14 +130,15 @@ openssl rand -base64 24 | tr -d '\n/+=' | sudo tee /opt/risk/monitoring/secrets/
 sudo chown 472:472 /opt/risk/monitoring/secrets/grafana_admin_password
 sudo chmod 400 /opt/risk/monitoring/secrets/grafana_admin_password
 
-# API-nøglen til Resend. read -s viser den ikke og gemmer den ikke i shell-historikken.
-read -rsp "Resend API-nøgle: " KEY; echo
-printf '%s' "$KEY" | sudo tee /opt/risk/monitoring/secrets/resend_api_key >/dev/null; unset KEY
-sudo chown 472:472 /opt/risk/monitoring/secrets/resend_api_key
-sudo chmod 400 /opt/risk/monitoring/secrets/resend_api_key
+# SMTP-nøglen fra Brevo. read -s viser den ikke og gemmer den ikke i shell-historikken.
+read -rsp "Brevo SMTP-nøgle: " KEY; echo
+printf '%s' "$KEY" | sudo tee /opt/risk/monitoring/secrets/brevo_smtp_key >/dev/null; unset KEY
+sudo chown 472:472 /opt/risk/monitoring/secrets/brevo_smtp_key
+sudo chmod 400 /opt/risk/monitoring/secrets/brevo_smtp_key
 
-# Afsender og modtagere (se .env.example)
-printf 'ALERT_FROM=onboarding@resend.dev\nALERT_EMAILS=navn@example.com\n' | sudo tee /opt/risk/monitoring/.env >/dev/null
+# SMTP-login, afsender og modtagere (se "Mail via Brevo" ovenfor)
+printf 'BREVO_SMTP_LOGIN=%s\nALERT_FROM=%s\nALERT_EMAILS=%s\n' 'abc123@smtp-brevo.com' 'afsender@example.com' 'a@example.com;b@example.com' \
+  | sudo tee /opt/risk/monitoring/.env >/dev/null
 sudo chmod 600 /opt/risk/monitoring/.env
 
 sudo docker compose -f /opt/risk/monitoring/compose.yml up -d

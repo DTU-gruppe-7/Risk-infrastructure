@@ -38,17 +38,19 @@ services:
       # som er pinnet til digest. Installeren virker heller ikke med read-only filsystem: den stopper
       # det medfølgende plugin og kan så ikke erstatte det, så datakilden forsvinder.
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      # Opgave 9c: mail via Resend. Port 2587, fordi universitetsnettet blokerer 587 og 465.
+      # Opgave 9c: mail via Brevos SMTP-relay. Port 2525, fordi universitetsnettet blokerer 587 og 465.
+      # Brevo kræver ikke eget domæne, kun en verificeret afsender, og sender til alle i ALERT_EMAILS.
+      # (Resend uden domæne kunne kun sende til kontoejerens egen adresse.)
       GF_SMTP_ENABLED: "true"
-      GF_SMTP_HOST: smtp.resend.com:2587
-      GF_SMTP_USER: resend
-      GF_SMTP_PASSWORD__FILE: /run/secrets/resend_api_key
+      GF_SMTP_HOST: smtp-relay.brevo.com:2525
+      GF_SMTP_USER: ${BREVO_SMTP_LOGIN:?BREVO_SMTP_LOGIN mangler i .env}
+      GF_SMTP_PASSWORD__FILE: /run/secrets/brevo_smtp_key
       GF_SMTP_FROM_ADDRESS: ${ALERT_FROM:?ALERT_FROM mangler i .env}
       GF_SMTP_FROM_NAME: Risk-alarmer
       GF_SMTP_STARTTLS_POLICY: MandatoryStartTLS
       # Bruges af grafana/provisioning/alerting/alerting.yml
       ALERT_EMAILS: ${ALERT_EMAILS:?ALERT_EMAILS mangler i .env}
-    secrets: [grafana_admin_password, resend_api_key]
+    secrets: [grafana_admin_password, brevo_smtp_key]
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
@@ -77,4 +79,5 @@ volumes:
 
 secrets:
   grafana_admin_password: { file: ./secrets/grafana_admin_password }
-  resend_api_key: { file: ./secrets/resend_api_key }
+  # SMTP-nøglen fra Brevo (SMTP & API → SMTP), ikke API-nøglen, som API'et bruger.
+  brevo_smtp_key: { file: ./secrets/brevo_smtp_key }
