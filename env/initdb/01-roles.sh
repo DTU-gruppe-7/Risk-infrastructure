@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opretter migrator (ejer skemaet) og app-bruger (kun data-rettigheder).
+# Creates the migrator (owns the schema) and the app user (data privileges only).
 set -eu
 
 psql -v ON_ERROR_STOP=1 \
@@ -10,15 +10,15 @@ psql -v ON_ERROR_STOP=1 \
 CREATE ROLE risk_migrator LOGIN PASSWORD :'migrator_pw';
 CREATE ROLE risk_app      LOGIN PASSWORD :'app_pw';
 
--- Migratoren ejer databasen og skemaet: må CREATE/ALTER/DROP
+-- The migrator owns the database and the schema: may CREATE/ALTER/DROP
 ALTER DATABASE :"db" OWNER TO risk_migrator;
 ALTER SCHEMA public OWNER TO risk_migrator;
 
--- Ingen andre end vores to brugere må forbinde
+-- Nobody but our two users may connect
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO risk_migrator, risk_app;
 
--- App-brugeren: kun data, aldrig skema
+-- The app user: data only, never schema
 GRANT USAGE ON SCHEMA public TO risk_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE risk_migrator IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO risk_app;

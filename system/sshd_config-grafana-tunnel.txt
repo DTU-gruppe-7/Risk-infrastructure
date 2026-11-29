@@ -1,27 +1,27 @@
-# Tilføjes NEDERST i /etc/ssh/sshd_config på serveren, ikke i /etc/ssh/sshd_config.d/.
+# Add at the BOTTOM of /etc/ssh/sshd_config on the server, not in /etc/ssh/sshd_config.d/.
 #
-# Serveren tillader som udgangspunkt ingen SSH-tunneller. Blokken åbner for præcis én:
-# admin-brugeren "user" må lave en lokal tunnel, og kun til Grafana på serveren selv (port 3000).
-# deploy og alle andre brugere har stadig ingen tunneller.
+# By default the server allows no SSH tunnels. The block opens exactly one:
+# the admin user "user" may open a local tunnel, and only to Grafana on the server itself (port 3000).
+# deploy and every other user still have no tunnels.
 #
-# Blokken skal stå nederst, fordi en Match-blok gælder for alt, der står under den. Filerne i
-# sshd_config.d/ bliver læst øverst i hovedfilen, så en Match-blok dér kunne få resten af
-# opsætningen til kun at gælde for "user".
+# The block must come last, because a Match block applies to everything below it. The files in
+# sshd_config.d/ are read at the top of the main file, so a Match block there could make the rest of
+# the setup apply only to "user".
 #
-# Behold den nuværende SSH-forbindelse åben, mens ændringen laves og testes.
+# Keep the current SSH connection open while the change is made and tested.
 #
 #   sudo sshd -t
 #   sudo sshd -T -C user=user,host=localhost,addr=127.0.0.1 | grep -iE 'allowtcpforwarding|disableforwarding|permitopen'
 #   sudo sshd -T -C user=deploy,host=localhost,addr=127.0.0.1 | grep -iE 'allowtcpforwarding|disableforwarding'
 #   sudo systemctl reload ssh
 #
-# For "user" skal der stå "allowtcpforwarding local" og "permitopen localhost:3000 127.0.0.1:3000".
-# For "deploy" skal tunneller stadig være slået fra.
+# For "user" it must say "allowtcpforwarding local" and "permitopen localhost:3000 127.0.0.1:3000".
+# For "deploy" tunnels must still be turned off.
 #
-# Tunnellen åbnes fra egen maskine med:
+# The tunnel is opened from your own machine with:
 #   ssh -N -L 3000:localhost:3000 user@<SERVER_IP>
 
-# Opgave 9: Kun admin-brugeren må lave en lokal tunnel, og kun til Grafana på serveren selv.
+# Task 9: only the admin user may open a local tunnel, and only to Grafana on the server itself.
 Match User user
     DisableForwarding no
     AllowTcpForwarding local

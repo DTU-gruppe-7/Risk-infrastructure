@@ -14,7 +14,7 @@ services:
     environment:
       SERVER_IP: ${SERVER_IP:?SERVER_IP mangler i .env}
     volumes:
-      # Mappen og ikke filen: en enkelt fil følger inoden, så containeren ville ikke se en ny fil
+      # The folder and not the file: a single file follows the inode, so the container would not see a new file
       - ./conf:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config

@@ -1,1 +1,1 @@
-command="/usr/local/bin/risk-deploy-ssh dev backend",<samme flag som på serveren> ssh-ed25519 <offentlig nøgle> cd-dev-backend
+command="/usr/local/bin/risk-deploy-ssh dev backend",<same flags as on the server> ssh-ed25519 <public key> cd-dev-backend

@@ -1,5 +1,5 @@
 {
-	# Browsere sender ikke SNI, når man forbinder direkte til en IP
+	# Browsers do not send SNI when connecting directly to an IP
 	default_sni {$SERVER_IP}
 	servers {
 		protocols h1 h2 h3
@@ -16,7 +16,7 @@
 
 (security_headers) {
 	header {
-		# Kort max-age og ingen preload, fordi vi ikke har et domæne
+		# Short max-age and no preload, because we do not have a domain
 		Strict-Transport-Security "max-age=86400"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
@@ -33,7 +33,7 @@
 (routes) {
 	@backend path /api/* /hubs/*
 	handle @backend {
-		# API'et sender JSON og skal aldrig vises som en side. Frontendens CSP kommer fra nginx.
+		# The API sends JSON and must never be shown as a page. The frontend's CSP comes from nginx.
 		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		reverse_proxy {args[0]}:8080
 	}

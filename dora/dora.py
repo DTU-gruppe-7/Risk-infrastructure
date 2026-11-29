@@ -20,9 +20,12 @@ from datetime import datetime, timedelta, timezone
 
 OWNER = "DTU-gruppe-7"
 REPOS = ["Risk-backend", "Risk-frontend"]
-# Miljø -> (branch, navnet på deploy-jobbet i cd.yml)
-ENVIRONMENTS = {"dev": ("develop", "Deploy til dev"), "prod": ("main", "Deploy til prod")}
-# En PR regnes som en rettelse (rework), hvis titlen starter med et af disse ord.
+# Environment -> (branch, the names of the deploy job in cd.yml). The Danish name is the one older runs have.
+ENVIRONMENTS = {
+    "dev": ("develop", ("Deploy to dev", "Deploy til dev")),
+    "prod": ("main", ("Deploy to prod", "Deploy til prod")),
+}
+# A PR counts as a fix (rework) if its title starts with one of these words.
 FIX_TITLE = re.compile(r"^\s*(fix|hotfix|revert)\b", re.IGNORECASE)
 
 API = "https://api.github.com"
@@ -56,14 +59,14 @@ def ts(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def deployments(repo, branch, job_name):
+def deployments(repo, branch, job_names):
     """Alle deploy-forsøg til et miljø: CD-kørsler, hvor deploy-jobbet faktisk kørte."""
     result = []
     branch_q = urllib.parse.quote(branch)
     for run in paged(f"/repos/{OWNER}/{repo}/actions/workflows/cd.yml/runs?branch={branch_q}", "workflow_runs"):
         jobs = get(f"/repos/{OWNER}/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-        job = next((j for j in jobs if j["name"] == job_name), None)
-        # Sprunget over (fx Dependabot-commits, der venter på nat-buildet) eller annulleret: intet deploy.
+        job = next((j for j in jobs if j["name"] in job_names), None)
+        # Skipped (e.g. Dependabot commits waiting for the nightly build) or cancelled: no deploy.
         if not job or job["conclusion"] not in ("success", "failure"):
             continue
         result.append({"sha": run["head_sha"], "at": ts(job["completed_at"]), "ok": job["conclusion"] == "success"})
@@ -123,8 +126,8 @@ def percent(part, whole):
 
 
 def measure(repo, environment, since, until):
-    branch, job_name = ENVIRONMENTS[environment]
-    attempts = deployments(repo, branch, job_name)
+    branch, job_names = ENVIRONMENTS[environment]
+    attempts = deployments(repo, branch, job_names)
     prs = PullRequests(repo)
     in_window = [d for d in attempts if since <= d["at"] <= until]
     successes = [d for d in in_window if d["ok"]]
@@ -132,7 +135,7 @@ def measure(repo, environment, since, until):
 
     lead_times, rework, with_content = [], 0, 0
     for deploy in successes:
-        # Forrige vellykkede deploy, også fra før perioden, er udgangspunktet for, hvad der kom med.
+        # The previous successful deploy, also from before the period, is the starting point for what was included.
         previous = next((d for d in reversed(attempts) if d["ok"] and d["at"] < deploy["at"]), None)
         if previous is None or previous["sha"] == deploy["sha"]:
             continue
@@ -167,7 +170,7 @@ def measure(repo, environment, since, until):
 DEFINITIONS = """\
 **Definitioner**
 
-- *Deploy:* en kørsel af `cd.yml`, hvor jobbet "Deploy til dev" eller "Deploy til prod" kørte. Kørsler, hvor jobbet blev sprunget over (Dependabot-commits, der venter på nat-buildet), tæller ikke.
+- *Deploy:* en kørsel af `cd.yml`, hvor jobbet "Deploy to dev" eller "Deploy to prod" kørte. Kørsler, hvor jobbet blev sprunget over (Dependabot-commits, der venter på nat-buildet), tæller ikke.
 - *Deployment frequency:* vellykkede deploys i perioden og i gennemsnit pr. uge.
 - *Lead time for changes:* medianen af tiden fra første commit i en PR til det vellykkede deploy, den kom med i. Første commit i PR'en bruges, fordi squash-merge skjuler, hvornår arbejdet begyndte. (n) er antal PR'er.
 - *Change failure rate:* andelen af deploy-forsøg, hvor deploy-jobbet fejlede, fx fordi migrationen fejlede, eller den nye version ikke blev sund og blev rullet tilbage. Fejl, der først bliver opdaget efter et vellykket deploy, er ikke med.

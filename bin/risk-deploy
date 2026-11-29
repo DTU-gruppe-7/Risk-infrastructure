@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deployer signerede images til ét miljø. Kaldes som root via sudo fra risk-deploy-ssh.
+# Deploys signed images to one environment. Called as root via sudo from risk-deploy-ssh.
 #   risk-deploy <dev|prod> backend  <api-digest> <migrator-digest>
 #   risk-deploy <dev|prod> frontend <frontend-digest>
 set -euo pipefail
@@ -13,42 +13,42 @@ ENV_NAME="${1:-}"
 COMPONENT="${2:-}"
 
 log() { printf '%s [%s/%s] %s\n' "$(date -Is)" "$ENV_NAME" "$COMPONENT" "$*" | tee -a "$LOG_FILE" >&2; }
-die() { log "FEJL: $*"; exit 1; }
+die() { log "ERROR: $*"; exit 1; }
 
-# ---------- Validér input (skriv aldrig rå input i loggen) ----------
-case "$ENV_NAME" in dev|prod) ;; *) ENV_NAME="?"; die "ukendt miljø" ;; esac
+# ---------- Validate input (never write raw input to the log) ----------
+case "$ENV_NAME" in dev|prod) ;; *) ENV_NAME="?"; die "unknown environment" ;; esac
 case "$COMPONENT" in
   backend)  EXPECTED=2; REPO="Risk-backend" ;;
   frontend) EXPECTED=1; REPO="Risk-frontend" ;;
-  *) COMPONENT="?"; die "ukendt komponent" ;;
+  *) COMPONENT="?"; die "unknown component" ;;
 esac
 shift 2
-[[ $# -eq $EXPECTED ]] || die "forventede $EXPECTED digest(s), fik $#"
+[[ $# -eq $EXPECTED ]] || die "expected $EXPECTED digest(s), got $#"
 for digest in "$@"; do
-  [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || die "ugyldig digest"
+  [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || die "invalid digest"
 done
 
-# Kun images bygget af CD-workflowet på develop i vores eget repo accepteres
+# Only images built by the CD workflow on develop in our own repo are accepted
 IDENTITY="https://github.com/DTU-gruppe-7/$REPO/.github/workflows/cd.yml@refs/heads/develop"
 
 DIR="/opt/risk/$ENV_NAME"
 ENV_FILE="$DIR/.env"
 compose() { docker compose -f "$DIR/compose.yml" "$@"; }
 
-# ---------- Kun én deploy ad gangen pr. miljø ----------
+# ---------- Only one deploy at a time per environment ----------
 exec 9>"/run/lock/risk-deploy-$ENV_NAME.lock"
-flock -w 600 9 || die "en anden deploy til $ENV_NAME kører stadig"
+flock -w 600 9 || die "another deploy to $ENV_NAME is still running"
 
 verify_and_pull() {
-  log "verificerer signatur: $1"
+  log "verifying signature: $1"
   local out
   if ! out=$(cosign verify "$1" \
       --certificate-identity "$IDENTITY" \
       --certificate-oidc-issuer "$OIDC_ISSUER" 2>&1 >/dev/null); then
     log "$out"
-    die "signaturen kunne ikke verificeres - afviser image"
+    die "the signature could not be verified - rejecting image"
   fi
-  docker pull --quiet "$1" >/dev/null || die "kunne ikke hente $1"
+  docker pull --quiet "$1" >/dev/null || die "could not pull $1"
 }
 
 set_env() { sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; }
@@ -62,36 +62,36 @@ wait_healthy() {
 }
 
 rollback() {  # $1 = service, $2 = health-url
-  log "ruller $1 tilbage til forrige version"
+  log "rolling $1 back to the previous version"
   cp -p "$ENV_FILE.previous" "$ENV_FILE"
   compose up -d --no-deps "$1"
-  if wait_healthy "$2"; then log "rollback OK"; else log "ADVARSEL: forrige version er heller ikke sund"; fi
+  if wait_healthy "$2"; then log "rollback OK"; else log "WARNING: the previous version is not healthy either"; fi
 }
 
-# Ryd op i vores egne images. `docker image prune -f` fjerner dem ikke, fordi de er hentet
-# med digest og derfor ikke tæller som dangling. Behold alt, der står i .env eller
-# .env.previous i dev eller prod: de kørende versioner og dem, rollback skal bruge.
+# Clean up our own images. `docker image prune -f` does not remove them, because they were pulled
+# by digest and therefore do not count as dangling. Keep everything listed in .env or
+# .env.previous in dev or prod: the running versions and those a rollback needs.
 cleanup_images() {
   local other keep old
   other=prod; [[ "$ENV_NAME" == prod ]] && other=dev
-  # En deploy til det andet miljø kan have hentet et image, der endnu ikke står i dens .env
+  # A deploy to the other environment may have pulled an image that is not yet in its .env
   exec 8>"/run/lock/risk-deploy-$other.lock"
   if ! flock -n 8; then
-    log "springer oprydning af images over: en deploy til $other kører"
+    log "skipping image cleanup: a deploy to $other is running"
     exec 8>&-; return 0
   fi
   keep=$(cat /opt/risk/{dev,prod}/.env /opt/risk/{dev,prod}/.env.previous 2>/dev/null \
            | sed -n 's/^\(API\|MIGRATOR\|FRONTEND\)_IMAGE=//p' | sort -u || true)
   if [[ -z "$keep" ]]; then
-    log "ADVARSEL: fandt ingen images at beholde - springer oprydning af images over"
+    log "WARNING: found no images to keep - skipping image cleanup"
     exec 8>&-; return 0
   fi
   old=$(docker image ls --digests --format '{{.Repository}}@{{.Digest}}' \
           | grep "^$REGISTRY/risk-" | sort -u | grep -vxF -f <(printf '%s\n' "$keep") || true)
   if [[ -n "$old" ]]; then
-    # Et image, en container stadig bruger, kan ikke slettes. Det er i orden og stopper ikke deployet.
+    # An image still used by a container cannot be deleted. That is fine and does not stop the deploy.
     xargs docker image rm <<<"$old" >/dev/null 2>&1 || true
-    log "oprydning: $(wc -l <<<"$old") gamle images fundet, $(docker image ls --digests --format '{{.Repository}}@{{.Digest}}' | grep -cxF -f <(printf '%s\n' "$old") || true) kunne ikke slettes"
+    log "cleanup: $(wc -l <<<"$old") old images found, $(docker image ls --digests --format '{{.Repository}}@{{.Digest}}' | grep -cxF -f <(printf '%s\n' "$old") || true) could not be deleted"
   fi
   exec 8>&-
   docker image prune -f >/dev/null
@@ -110,31 +110,31 @@ case "$COMPONENT" in
     set_env API_IMAGE "$API"
     set_env MIGRATOR_IMAGE "$MIGRATOR"
 
-    # Backup før migrationen. Fejler en migration halvvejs, kan databasen gendannes herfra.
-    # Den tages også på dev, så koden er testet, før den bruges på prod.
+    # Backup before the migration. If a migration fails halfway, the database can be restored from here.
+    # It is taken on dev too, so the code is tested before it is used on prod.
     BACKUP_DIR="/var/backups/risk"
     BACKUP="$BACKUP_DIR/$ENV_NAME-$(date +%Y%m%dT%H%M%S).dump"
     install -d -m 700 "$BACKUP_DIR"
-    log "tager backup af databasen: $BACKUP"
+    log "backing up the database: $BACKUP"
     if ! compose exec -T db pg_dump -U postgres -d risk -Fc > "$BACKUP"; then
       rm -f "$BACKUP"
       cp -p "$ENV_FILE.previous" "$ENV_FILE"
-      die "backup fejlede - deploy afbrudt"
+      die "backup failed - deploy aborted"
     fi
-    # Behold de 10 nyeste backups pr. miljø
+    # Keep the 10 newest backups per environment
     ls -1t "$BACKUP_DIR/$ENV_NAME"-*.dump | tail -n +11 | xargs -r rm -f --
     
-    log "kører migrationer"
+    log "running migrations"
     if ! compose run --rm -T migrator; then
       cp -p "$ENV_FILE.previous" "$ENV_FILE"
-      die "migrationen fejlede - API'et er ikke ændret. Backup: $BACKUP"
+      die "the migration failed - the API is unchanged. Backup: $BACKUP"
     fi
 
-    log "starter ny API-version"
+    log "starting the new API version"
     compose up -d --no-deps api
     if ! wait_healthy "$HEALTH"; then
       rollback api "$HEALTH"
-      die "ny API-version blev ikke sund"
+      die "the new API version did not become healthy"
     fi
     ;;
 
@@ -145,11 +145,11 @@ case "$COMPONENT" in
     verify_and_pull "$FRONTEND"
     set_env FRONTEND_IMAGE "$FRONTEND"
 
-    log "starter ny frontend-version"
+    log "starting the new frontend version"
     compose up -d --no-deps frontend
     if ! wait_healthy "$HEALTH"; then
       rollback frontend "$HEALTH"
-      die "ny frontend-version blev ikke sund"
+      die "the new frontend version did not become healthy"
     fi
     ;;
 esac

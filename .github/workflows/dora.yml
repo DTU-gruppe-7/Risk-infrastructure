@@ -1,14 +1,13 @@
-name: DORA-metrikker
-
-# Beregner de fem DORA-metrikker ud fra CD-historikken i Risk-backend og Risk-frontend.
-# Resultatet står i kørslens job summary. Se dora/dora.py for definitionerne.
+name: DORA metrics
+# Computes the five DORA metrics from the CD history in Risk-backend and Risk-frontend.
+# The result is in the run's job summary. See dora/dora.py for the definitions.
 on:
   schedule:
-    - cron: "17 6 * * 1"   # mandag morgen
+    - cron: "17 6 * * 1"   # Monday morning
   workflow_dispatch:
     inputs:
       days:
-        description: Antal dage, der måles på
+        description: Number of days to measure
         default: "90"
 
 permissions:
@@ -16,7 +15,7 @@ permissions:
 
 jobs:
   dora:
-    name: Beregn DORA-metrikker
+    name: Compute DORA metrics
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,8 +23,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Læser kun offentlige data fra de to repos, så github.token er nok.
-      - name: Beregn
+      # Only reads public data from the two repos, so github.token is enough.
+      - name: Compute
         env:
           GH_TOKEN: ${{ github.token }}
           DAYS: ${{ inputs.days || '90' }}

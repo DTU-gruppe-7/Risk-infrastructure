@@ -1,79 +1,79 @@
 # Risk-infrastructure
 
-Serveropsætningen for Risk: Caddy, de to miljøer (dev og prod), monitoring, deploy-scriptet og DORA-tallene.
-Repoet er privat, fordi det beskriver serveren i detaljer. Hemmeligheder ligger aldrig her: de bliver
-genereret på serveren og ligger kun dér.
+The server setup for Risk: Caddy, the two environments (dev and prod), monitoring, the deploy script and the DORA numbers.
+The repo is private because it describes the server in detail. Secrets never live here: they are
+generated on the server and only live there.
 
-## Adresser
+## Addresses
 
-| Miljø | Adresse | Deployes, når |
+| Environment | Address | Deployed when |
 | --- | --- | --- |
-| prod | `https://130.225.170.66` | der merges til `main`. Prod får det image, der allerede er testet på dev |
-| dev | `https://130.225.170.66:8443` | der merges til `develop` |
+| prod | `https://130.225.170.66` | something is merged to `main`. Prod gets the image that has already been tested on dev |
+| dev | `https://130.225.170.66:8443` | something is merged to `develop` |
 
-## Frontend mod dev-serveren
+## Frontend against the dev server
 
-Opret `.env.development.local` i `Risk-frontend` (filen er git-ignoreret):
+Create `.env.development.local` in `Risk-frontend` (the file is git-ignored):
 
 ```bash
 VITE_PROXY_TARGET=https://130.225.170.66:8443
 ```
 
-Genstart `npm run dev` bagefter. Data på dev deles med resten af gruppen.
+Restart `npm run dev` afterwards. The data on dev is shared with the rest of the group.
 
-## Hvad ligger hvor
+## What lives where
 
-| I repoet | På serveren | Hvad |
+| In the repo | On the server | What |
 | --- | --- | --- |
-| `caddy/compose.yml`, `caddy/conf/Caddyfile` | `/opt/risk/caddy/` | Den eneste indgang udefra. TLS, security headers og routing til de to miljøer. Mappen `conf/` mountes som `/etc/caddy`, så `caddy reload` ser en ny fil |
-| `env/compose.yml`, `env/initdb/` | `/opt/risk/dev/` og `/opt/risk/prod/` | Ét compose-projekt pr. miljø: database, API og frontend. Samme fil til begge |
-| `env/.env.example` | `/opt/risk/<miljø>/.env` | Miljøets indstillinger. Images sættes af `risk-deploy` |
-| `bin/gen-secrets.sh` | køres én gang pr. miljø | Laver `/opt/risk/<miljø>/secrets/` |
-| `bin/risk-deploy` | `/opt/risk/bin/risk-deploy` | Deployer signerede images. Kører som root |
-| `bin/risk-deploy-ssh` | `/usr/local/bin/risk-deploy-ssh` | Forced command for `deploy`-brugerens SSH-nøgler |
-| `system/sudoers.d/risk-deploy` | `/etc/sudoers.d/risk-deploy` | `deploy` må kun køre `risk-deploy` som root |
-| `system/authorized_keys.example` | `/home/deploy/.ssh/authorized_keys` | Én nøgle pr. miljø og komponent |
-| `system/sshd_config-grafana-tunnel.txt` | nederst i `/etc/ssh/sshd_config` | Den eneste tilladte SSH-tunnel (til Grafana) |
-| `system/journald.conf.d/risk-size.conf` | `/etc/systemd/journald.conf.d/risk-size.conf` | Journalen må højst fylde 200 MB (cirka en måneds logs). Uden grænsen bruger journald 10 % af disken |
-| `monitoring/` | `/opt/risk/monitoring/` | Prometheus og Grafana. Se [monitoring/README.md](monitoring/README.md) |
-| `dora/`, `.github/workflows/dora.yml` | kører på GitHub | DORA-tallene hver mandag |
+| `caddy/compose.yml`, `caddy/conf/Caddyfile` | `/opt/risk/caddy/` | The only way in from outside. TLS, security headers and routing to the two environments. The `conf/` folder is mounted as `/etc/caddy`, so `caddy reload` sees a new file |
+| `env/compose.yml`, `env/initdb/` | `/opt/risk/dev/` and `/opt/risk/prod/` | One compose project per environment: database, API and frontend. The same file for both |
+| `env/.env.example` | `/opt/risk/<environment>/.env` | The environment's settings. Images are set by `risk-deploy` |
+| `bin/gen-secrets.sh` | run once per environment | Creates `/opt/risk/<environment>/secrets/` |
+| `bin/risk-deploy` | `/opt/risk/bin/risk-deploy` | Deploys signed images. Runs as root |
+| `bin/risk-deploy-ssh` | `/usr/local/bin/risk-deploy-ssh` | Forced command for the `deploy` user's SSH keys |
+| `system/sudoers.d/risk-deploy` | `/etc/sudoers.d/risk-deploy` | `deploy` may only run `risk-deploy` as root |
+| `system/authorized_keys.example` | `/home/deploy/.ssh/authorized_keys` | One key per environment and component |
+| `system/sshd_config-grafana-tunnel.txt` | at the bottom of `/etc/ssh/sshd_config` | The only allowed SSH tunnel (to Grafana) |
+| `system/journald.conf.d/risk-size.conf` | `/etc/systemd/journald.conf.d/risk-size.conf` | The journal may take up at most 200 MB (about a month of logs). Without the limit journald uses 10 % of the disk |
+| `monitoring/` | `/opt/risk/monitoring/` | Prometheus and Grafana. See [monitoring/README.md](monitoring/README.md) |
+| `dora/`, `.github/workflows/dora.yml` | runs on GitHub | The DORA numbers every Monday |
 
-Backups af databaserne ligger i `/var/backups/risk/` og loggen fra deploys i `/var/log/risk-deploy.log`.
+Database backups live in `/var/backups/risk/` and the deploy log in `/var/log/risk-deploy.log`.
 
-## Ny server fra bunden
+## A new server from scratch
 
-Rækkefølgen betyder noget: miljøernes `compose.yml` bruger netværk, som Caddy og monitoring opretter.
-Kommandoerne køres som admin-brugeren med `sudo`. Behold en SSH-forbindelse åben, mens SSH og sudoers ændres.
+The order matters: the environments' `compose.yml` uses networks that Caddy and monitoring create.
+The commands are run as the admin user with `sudo`. Keep an SSH connection open while SSH and sudoers are changed.
 
-### 1. Forudsætninger
+### 1. Prerequisites
 
-- Docker Engine med Compose v2.
-- `cosign` (bruges af `risk-deploy` til at verificere signaturerne), `openssl` og `flock`.
-- Port 80, 443 og 8443 åbne udefra, både TCP og UDP på 443 og 8443 (HTTP/3).
+- Docker Engine with Compose v2.
+- `cosign` (used by `risk-deploy` to verify the signatures), `openssl` and `flock`.
+- Ports 80, 443 and 8443 open from outside, both TCP and UDP on 443 and 8443 (HTTP/3).
 
-### 2. Kopiér repoet op
+### 2. Copy the repo up
 
-Repoet er privat, så det kopieres fra egen maskine i stedet for at blive klonet på serveren:
+The repo is private, so it is copied from your own machine instead of being cloned on the server:
 
 ```bash
 scp -r caddy env bin system monitoring user@<SERVER_IP>:~/risk-infra/
 ```
 
-Filerne skal have LF-linjeskift. `.gitattributes` sørger for det i git, men tjek scripts, der er redigeret på
-Windows (se "En ændring ud på serveren" nedenfor).
+The files must have LF line endings. `.gitattributes` takes care of that in git, but check scripts that were edited on
+Windows (see "A change in the repo out to the server" below).
 
-Begræns journalen, før disken når at fylde op:
+Limit the journal before the disk has a chance to fill up:
 
 ```bash
 sudo install -D -o root -g root -m 644 ~/risk-infra/system/journald.conf.d/risk-size.conf /etc/systemd/journald.conf.d/risk-size.conf
 sudo systemctl restart systemd-journald
-systemd-analyze cat-config systemd/journald.conf | grep SystemMaxUse   # skal vise 200M fra risk-size.conf
+systemd-analyze cat-config systemd/journald.conf | grep SystemMaxUse   # must show 200M from risk-size.conf
 ```
 
 ### 3. Monitoring
 
-Monitoring skal startes først, fordi det opretter netværkene `risk-metrics-dev` og `risk-metrics-prod`, som
-miljøernes API'er sender metrics på. Følg "Opsætning på serveren" i [monitoring/README.md](monitoring/README.md).
+Monitoring must be started first, because it creates the `risk-metrics-dev` and `risk-metrics-prod` networks that
+the environments' APIs send metrics on. Follow "Setup on the server" in [monitoring/README.md](monitoring/README.md).
 
 ### 4. Caddy
 
@@ -85,12 +85,12 @@ printf 'SERVER_IP=%s\n' '<SERVER_IP>' | sudo tee /opt/risk/caddy/.env >/dev/null
 sudo docker compose -f /opt/risk/caddy/compose.yml up -d
 ```
 
-Caddy opretter netværkene `risk-edge-prod` (10.30.1.0/24) og `risk-edge-dev` (10.30.2.0/24) og henter
-kortlivede IP-certifikater fra Let's Encrypt (ACME-profilen `shortlived`), fordi serveren ikke har et domæne.
+Caddy creates the networks `risk-edge-prod` (10.30.1.0/24) and `risk-edge-dev` (10.30.2.0/24) and fetches
+short-lived IP certificates from Let's Encrypt (the ACME profile `shortlived`), because the server has no domain.
 
-### 5. De to miljøer
+### 5. The two environments
 
-For hvert miljø (`dev` og `prod`):
+For each environment (`dev` and `prod`):
 
 ```bash
 ENV=dev
@@ -101,71 +101,71 @@ sudo install -o root -g root -m 600 ~/risk-infra/env/.env.example /opt/risk/$ENV
 sudo bash ~/risk-infra/bin/gen-secrets.sh $ENV
 ```
 
-Ret derefter `/opt/risk/$ENV/.env`. Værdierne for prod står i kommentarerne i filen:
+Then edit `/opt/risk/$ENV/.env`. The values for prod are in the comments in the file:
 
-- `ENV_NAME`, `PUBLIC_URL`, `EDGE_NETWORK`, `EDGE_SUBNET` og `METRICS_NETWORK` til miljøet.
-- `DB_MEM_LIMIT` og `API_MEM_LIMIT`. Prod bruger i dag 512m til begge, dev 256m og 384m.
-- **`API_IMAGE`, `MIGRATOR_IMAGE` og `FRONTEND_IMAGE` første gang.** `compose.yml` kræver alle tre, også
-  når kun én komponent deployes, så de skal være udfyldt, før første deploy kan køre. Brug de nyeste digests
-  fra GHCR (`ghcr.io/dtu-gruppe-7/risk-api@sha256:…` osv.). Bagefter sætter `risk-deploy` dem selv.
+- `ENV_NAME`, `PUBLIC_URL`, `EDGE_NETWORK`, `EDGE_SUBNET` and `METRICS_NETWORK` for the environment.
+- `DB_MEM_LIMIT` and `API_MEM_LIMIT`. Prod currently uses 512m for both, dev 256m and 384m.
+- **`API_IMAGE`, `MIGRATOR_IMAGE` and `FRONTEND_IMAGE` the first time.** `compose.yml` requires all three, also
+  when only one component is deployed, so they must be filled in before the first deploy can run. Use the newest digests
+  from GHCR (`ghcr.io/dtu-gruppe-7/risk-api@sha256:…` etc.). Afterwards `risk-deploy` sets them itself.
 
-`gen-secrets.sh` afbryder, hvis `secrets/` findes i forvejen, så den aldrig overskriver eksisterende passwords.
-Filerne ejes af den bruger, der skal læse dem: uid 70 for Postgres og 1654 for .NET.
+`gen-secrets.sh` aborts if `secrets/` already exists, so it never overwrites existing passwords.
+The files are owned by the user who has to read them: uid 70 for Postgres and 1654 for .NET.
 
-Start databasen. `initdb/01-roles.sh` kører kun, når volumen er tom, og opretter `risk_migrator` (ejer
-skemaet) og `risk_app` (kun data):
+Start the database. `initdb/01-roles.sh` only runs when the volume is empty, and creates `risk_migrator` (owns
+the schema) and `risk_app` (data only):
 
 ```bash
 sudo docker compose -f /opt/risk/$ENV/compose.yml up -d db
 ```
 
-Selve migrationerne og API'et startes af det første deploy (trin 7).
+The migrations themselves and the API are started by the first deploy (step 7).
 
-#### Mails fra API'et (Brevo)
+#### Mail from the API (Brevo)
 
-API'et sender mails med bekræftelse af email ved oprettelse og links til nulstilling af password. Det
-sker via [Brevo](https://www.brevo.com/)s HTTP-API på port 443, fordi universitetsnettet blokerer SMTP
-på 587 og 465. Brevo kræver ikke et eget domæne, kun én verificeret afsenderadresse. Gratisplanen giver
-300 mails om dagen.
+The API sends mails that confirm the email address on sign-up, and links for resetting the password. This
+happens via [Brevo](https://www.brevo.com/)'s HTTP API on port 443, because the university network blocks SMTP
+on 587 and 465. Brevo does not require its own domain, only one verified sender address. The free plan gives
+300 mails a day.
 
-Én gang (fælles for dev og prod):
+Once (shared by dev and prod):
 
-1. Opret en konto hos Brevo.
-2. **Senders, Domains & Dedicated IPs → Senders → Add a sender**: tilføj den adresse, der skal stå som
-   afsender, og bekræft den via mailen fra Brevo.
+1. Create an account at Brevo.
+2. **Senders, Domains & Dedicated IPs → Senders → Add a sender**: add the address that should appear as the
+   sender, and confirm it via the mail from Brevo.
 3. **SMTP & API → API Keys → Generate a new API key**.
-4. **Security → Authorised IPs**: tilføj serverens IP, eller slå blokeringen fra. Ellers afviser Brevo
-   API'ets kald med `401 unauthorized`, og API'et logger `Gave up sending the email`.
+4. **Security → Authorised IPs**: add the server's IP, or turn the blocking off. Otherwise Brevo rejects
+   the API's calls with `401 unauthorized`, and the API logs `Gave up sending the email`.
 
-For hvert miljø:
+For each environment:
 
 ```bash
 ENV=dev
-# read -s viser ikke nøglen og gemmer den ikke i shell-historikken.
-read -rsp "Brevo API-nøgle: " KEY; echo
+# read -s does not show the key and does not store it in the shell history.
+read -rsp "Brevo API key: " KEY; echo
 printf '%s' "$KEY" | sudo tee /opt/risk/$ENV/secrets/brevo_api_key >/dev/null; unset KEY
 sudo chown 1654:1654 /opt/risk/$ENV/secrets/brevo_api_key
 sudo chmod 400 /opt/risk/$ENV/secrets/brevo_api_key
 ```
 
-Sæt `MAIL_FROM` i `/opt/risk/$ENV/.env` til den verificerede afsender. Linkene i mailene peger på
+Set `MAIL_FROM` in `/opt/risk/$ENV/.env` to the verified sender. The links in the mails point to
 `PUBLIC_URL`.
 
-**Et miljø, der kørte før mails kom til**, skal have både secret-filen og `MAIL_FROM`, før næste deploy
-af backenden. Ellers stopper `docker compose` (manglende fil eller variabel), eller API'et nægter at
-starte (`Ugyldig Email-konfiguration`). Installér også den nye `env/compose.yml` (trin 5 øverst).
+**An environment that was running before mails were added** needs both the secret file and `MAIL_FROM` before the next deploy
+of the backend. Otherwise `docker compose` stops (missing file or variable), or the API refuses to
+start (`Invalid Email configuration`). Also install the new `env/compose.yml` (top of step 5).
 
-Godt at vide:
+Good to know:
 
-- Mails fra en Gmail- eller Hotmail-adresse via Brevo havner oftere i spam, fordi afsenderdomænet ikke er
-  jeres. Bed brugerne tjekke spam-mappen. Det løses kun med et eget domæne.
-- Kun én mail af hver slags pr. adresse pr. minut (`Email__CooldownSeconds`, standard 60).
-- Ved første deploy efter ændringen skal alle eksisterende brugere bekræfte deres email. Login svarer
-  med en knap til at få mailen sendt igen, og "Glemt password" bekræfter også.
-- Tjek efter deploy, at API-containeren kan nå internettet: `sudo docker logs risk-$ENV-api` skal vise
-  `Sent the email` efter en oprettelse.
+- Mails from a Gmail or Hotmail address via Brevo end up in spam more often, because the sender domain is not
+  yours. Ask users to check their spam folder. Only your own domain solves this.
+- Only one mail of each kind per address per minute (`Email__CooldownSeconds`, default 60).
+- On the first deploy after the change, every existing user must confirm their email. Login answers
+  with a button to have the mail sent again, and "Glemt password" (forgot password) confirms it too.
+- After deploying, check that the API container can reach the internet: `sudo docker logs risk-$ENV-api` must show
+  `Sent the email` after a sign-up.
 
-### 6. Deploy-brugeren
+### 6. The deploy user
 
 ```bash
 sudo install -o root -g root -m 755 ~/risk-infra/bin/risk-deploy-ssh /usr/local/bin/
@@ -177,163 +177,162 @@ sudo useradd -m -s /bin/bash deploy
 sudo install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
 ```
 
-- `risk-deploy` kører som root. Den og mappen `/opt/risk/bin` skal ejes af root, og `deploy` må ikke kunne
-  skrive i dem. Ellers kan `deploy` blive root.
-- Lav én SSH-nøgle pr. miljø og komponent (fire i alt), og læg de offentlige nøgler i
-  `/home/deploy/.ssh/authorized_keys` efter mønstret i `system/authorized_keys.example`. Hver linje låser
-  nøglen til én forced command, fx `risk-deploy-ssh dev backend`, så en lækket nøgle kun kan deploye én
-  komponent til ét miljø. Brug de samme begrænsende flag som på den nuværende server (fx `restrict`), så
-  nøglerne hverken kan åbne en shell, en pty eller en tunnel.
-- Tilføj blokken fra `system/sshd_config-grafana-tunnel.txt` nederst i `/etc/ssh/sshd_config`, og følg
-  tjekkene i filen, før `sshd` genindlæses.
+- `risk-deploy` runs as root. It and the `/opt/risk/bin` folder must be owned by root, and `deploy` must not be able to
+  write to them. Otherwise `deploy` can become root.
+- Make one SSH key per environment and component (four in total), and put the public keys in
+  `/home/deploy/.ssh/authorized_keys` following the pattern in `system/authorized_keys.example`. Each line locks
+  the key to one forced command, e.g. `risk-deploy-ssh dev backend`, so a leaked key can only deploy one
+  component to one environment. Use the same restricting flags as on the current server (e.g. `restrict`), so
+  the keys can open neither a shell, a pty nor a tunnel.
+- Add the block from `system/sshd_config-grafana-tunnel.txt` at the bottom of `/etc/ssh/sshd_config`, and follow
+  the checks in the file before `sshd` is reloaded.
 
 ### 7. GitHub
 
-CD-workflowet i `Risk-backend` og `Risk-frontend` har et GitHub-environment pr. miljø (`dev` og `prod`)
-med tre secrets:
+The CD workflow in `Risk-backend` and `Risk-frontend` has a GitHub environment per environment (`dev` and `prod`)
+with three secrets:
 
-| Secret | Indhold |
+| Secret | Contents |
 | --- | --- |
-| `DEPLOY_SSH_KEY` | Den private nøgle til miljøet og komponenten |
-| `DEPLOY_KNOWN_HOSTS` | Serverens host key (`ssh-keyscan <SERVER_IP>`, tjekket mod serverens fingeraftryk) |
+| `DEPLOY_SSH_KEY` | The private key for the environment and the component |
+| `DEPLOY_KNOWN_HOSTS` | The server's host key (`ssh-keyscan <SERVER_IP>`, checked against the server's fingerprint) |
 | `DEPLOY_HOST` | `deploy@<SERVER_IP>` |
 
-Start et deploy af backend og derefter frontend til dev (fx `workflow_dispatch` på `cd.yml`). `risk-deploy`
-verificerer signaturen, tager en backup, kører migrationerne og starter API'et. Tjek bagefter:
+Start a deploy of the backend and then the frontend to dev (e.g. `workflow_dispatch` on `cd.yml`). `risk-deploy`
+verifies the signature, takes a backup, runs the migrations and starts the API. Check afterwards:
 
 ```bash
 sudo tail -n 20 /var/log/risk-deploy.log
 curl -fsS https://<SERVER_IP>:8443/api/map >/dev/null && echo OK
 ```
 
-Gentag for prod.
+Repeat for prod.
 
-## En ændring i repoet ud på serveren
+## A change in the repo out to the server
 
-Der er ingen automatik: ændringer i dette repo kopieres op i hånden. Gør det i denne rækkefølge, så et
-forkert script aldrig når at køre som root:
+There is no automation: changes in this repo are copied up by hand. Do it in this order, so a
+wrong script never gets the chance to run as root:
 
-1. Kopiér filen op:
+1. Copy the file up:
 
    ```bash
    scp bin/risk-deploy user@<SERVER_IP>:~/
    ```
 
-2. Tjek den på serveren, før den installeres:
+2. Check it on the server before it is installed:
 
    ```bash
-   bash -n ~/risk-deploy                         # syntaksfejl?
-   grep -c $'\r' ~/risk-deploy                    # skal give 0 (ingen Windows-linjeskift)
+   bash -n ~/risk-deploy                         # syntax errors?
+   grep -c $'\r' ~/risk-deploy                    # must give 0 (no Windows line endings)
    ```
 
-   `scp` kopierer arbejdskopien, ikke det, der er committet. En editor på Windows kan gemme CRLF, selvom git
-   har LF. Giver `grep` mere end 0, så hent filen frisk fra git lokalt (`Remove-Item <fil>; git checkout -- <fil>`)
-   og kopiér den igen.
+   `scp` copies the working copy, not what is committed. An editor on Windows can save CRLF even though git
+   has LF. If `grep` gives more than 0, get the file fresh from git locally (`Remove-Item <file>; git checkout -- <file>`)
+   and copy it again.
 
-3. Installér den med root som ejer, og sammenlign med repoet:
+3. Install it with root as the owner, and compare it with the repo:
 
    ```bash
    sudo install -o root -g root -m 755 ~/risk-deploy /opt/risk/bin/risk-deploy && rm ~/risk-deploy
-   sudo sha256sum /opt/risk/bin/risk-deploy      # på serveren (/opt/risk kan kun læses af root)
-   sha256sum bin/risk-deploy                     # lokalt: skal give det samme
+   sudo sha256sum /opt/risk/bin/risk-deploy      # on the server (/opt/risk can only be read by root)
+   sha256sum bin/risk-deploy                     # locally: must give the same
    ```
 
-4. Aktivér ændringen:
+4. Activate the change:
 
-| Ændret fil | Aktiveres med |
+| Changed file | Activated with |
 | --- | --- |
-| `bin/risk-deploy`, `bin/risk-deploy-ssh` | Ingenting. Bruges ved næste deploy |
-| `caddy/conf/Caddyfile` | Se "Caddyfile" herunder. Valider den nye fil, *før* den installeres |
-| `caddy/compose.yml` | `sudo docker compose -f /opt/risk/caddy/compose.yml up -d`. Containeren laves om, og dev og prod er nede i et par sekunder |
-| `env/compose.yml` | Dev først: installér i `/opt/risk/dev/`, kør `sudo docker compose -f /opt/risk/dev/compose.yml config -q` og `… up -d`, og tjek dev. Derefter prod. Ændres Postgres-imaget, laves databasen om: API'et mister forbindelsen i nogle sekunder, men data ligger i volumen |
-| `system/journald.conf.d/risk-size.conf` | Installér i `/etc/systemd/journald.conf.d/`, og kør `sudo systemctl restart systemd-journald` |
-| `system/sudoers.d/risk-deploy` | Installér med `-m 440`, og kør `sudo visudo -c` |
-| `monitoring/…` | Se [monitoring/README.md](monitoring/README.md). `up -d` laver ikke containeren om, når kun `prometheus.yml` eller Grafanas provisioning er ændret |
+| `bin/risk-deploy`, `bin/risk-deploy-ssh` | Nothing. Used on the next deploy |
+| `caddy/conf/Caddyfile` | See "Caddyfile" below. Validate the new file *before* it is installed |
+| `caddy/compose.yml` | `sudo docker compose -f /opt/risk/caddy/compose.yml up -d`. The container is recreated, and dev and prod are down for a few seconds |
+| `env/compose.yml` | Dev first: install in `/opt/risk/dev/`, run `sudo docker compose -f /opt/risk/dev/compose.yml config -q` and `… up -d`, and check dev. Then prod. If the Postgres image changes, the database is recreated: the API loses its connection for a few seconds, but the data lives in the volume |
+| `system/journald.conf.d/risk-size.conf` | Install in `/etc/systemd/journald.conf.d/`, and run `sudo systemctl restart systemd-journald` |
+| `system/sudoers.d/risk-deploy` | Install with `-m 440`, and run `sudo visudo -c` |
+| `monitoring/…` | See [monitoring/README.md](monitoring/README.md). `up -d` does not recreate the container when only `prometheus.yml` or Grafana's provisioning changed |
 
 #### Caddyfile
 
-Caddy mounter mappen `/opt/risk/caddy/conf` og ikke selve filen. En bind mount af en enkelt fil følger
-filens inode, og `install` laver en ny fil med en ny inode. Containeren ville så blive ved med at se den gamle
-fil, og både `caddy validate` og `caddy reload` inde i containeren ville tjekke den gamle fil og melde OK.
-Det skete den 28. november 2026: en fejl i den nye fil blev først opdaget ved en genstart, og dev og prod var
-nede i cirka 5 minutter.
+Caddy mounts the `/opt/risk/caddy/conf` folder and not the file itself. A bind mount of a single file follows
+the file's inode, and `install` creates a new file with a new inode. The container would then keep seeing the old
+file, and both `caddy validate` and `caddy reload` inside the container would check the old file and report OK.
+That happened on 28 November 2026: an error in the new file was only discovered at a restart, and dev and prod were
+down for about 5 minutes.
 
 ```bash
-# 1. Valider den NYE fil i en midlertidig container med samme image som caddy/compose.yml
-grep -c $'\r' ~/Caddyfile                                           # skal give 0
+# 1. Validate the NEW file in a temporary container with the same image as caddy/compose.yml
+grep -c $'\r' ~/Caddyfile                                           # must give 0
 sudo docker run --rm -e SERVER_IP=<SERVER_IP> -v ~/Caddyfile:/etc/caddy/Caddyfile:ro \
   "$(sudo docker inspect risk-caddy --format '{{.Config.Image}}')" caddy validate --config /etc/caddy/Caddyfile
 
-# 2. Installér og genindlæs. Ingen nedetid
+# 2. Install and reload. No downtime
 sudo install -o root -g root -m 644 ~/Caddyfile /opt/risk/caddy/conf/Caddyfile && rm ~/Caddyfile
-sudo docker exec risk-caddy sha256sum /etc/caddy/Caddyfile          # skal være den nye fil
+sudo docker exec risk-caddy sha256sum /etc/caddy/Caddyfile          # must be the new file
 sudo docker exec risk-caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
-#### Images, der er pinnet
+#### Pinned images
 
-Caddy, Postgres, Prometheus og Grafana er pinnet til digest i compose-filerne (`<navn>:<version>@sha256:…`).
-De får derfor ikke sikkerhedsopdateringer af sig selv, og repoet har ingen Dependabot. Dependabot kunne godt
-holde compose-filerne opdateret, men det koster Actions-minutter i et privat repo. En opdatering laves i hånden:
+Caddy, Postgres, Prometheus and Grafana are pinned to a digest in the compose files (`<name>:<version>@sha256:…`).
+So they do not get security updates by themselves, and the repo has no Dependabot. Dependabot could
+keep the compose files up to date, but that costs Actions minutes in a private repo. An update is made by hand:
 
-1. Find digesten for den nye version: `docker buildx imagetools inspect <navn>:<version>` (linjen `Digest:`).
-2. Ret compose-filen, og aktivér den efter tabellen ovenfor. Dev først for `env/compose.yml`.
+1. Find the digest for the new version: `docker buildx imagetools inspect <name>:<version>` (the `Digest:` line).
+2. Edit the compose file, and activate it according to the table above. Dev first for `env/compose.yml`.
 
-Images fra GHCR (API, migrator og frontend) er ikke med her. De sættes af `risk-deploy`, og `risk-deploy`
-sletter gamle versioner selv: den beholder de images, der står i `.env` og `.env.previous` i begge miljøer.
+Images from GHCR (API, migrator and frontend) are not covered here. They are set by `risk-deploy`, and `risk-deploy`
+deletes old versions itself: it keeps the images listed in `.env` and `.env.previous` in both environments.
 
-*Kendt begrænsning:* Intet sikrer, at serveren og repoet er ens. En ændring direkte på serveren bliver ikke
-opdaget. Ret derfor altid i repoet først, og kopiér derfra.
+*Known limitation:* nothing ensures that the server and the repo match. A change made directly on the server is not
+noticed. So always change the repo first, and copy from there.
 
-## Gendannelse af en backup
+## Restoring a backup
 
-`risk-deploy` tager en `pg_dump -Fc` af databasen før hver migration, på både dev og prod. Backupperne
-ligger i `/var/backups/risk/<miljø>-<tidspunkt>.dump` med rettighederne 600, og de 10 nyeste gemmes pr.
-miljø. Kun root kan læse mappen, fordi backupperne indeholder emails og password-hashes.
+`risk-deploy` takes a `pg_dump -Fc` of the database before every migration, on both dev and prod. The backups
+live in `/var/backups/risk/<environment>-<timestamp>.dump` with permissions 600, and the 10 newest are kept per
+environment. Only root can read the folder, because the backups contain emails and password hashes.
 
-> **Ikke afprøvet.** Fremgangsmåden er skrevet ud fra, hvordan backupperne laves. Testen i opgave 23 blev
-> fravalgt, fordi prods database var tom. Fejlen med `<` herunder blev fundet ved gennemlæsning og er rettet.
-> Afprøv gendannelsen på en kopi, før der er rigtige brugere på prod.
+> **Not tested.** The procedure is written from how the backups are made. The test in task 23 was
+> skipped because prod's database was empty. The bug with `<` below was found by reading through and has been fixed.
+> Try the restore on a copy before there are real users on prod.
 
-Alle kommandoer læser backuppen med `sudo cat … |`. En omdirigering som `sudo docker … < "$BACKUP"` virker
-ikke: `<` udføres af din egen shell og ikke af `sudo`, og din bruger må ikke læse `/var/backups/risk`.
+Every command reads the backup with `sudo cat … |`. A redirect such as `sudo docker … < "$BACKUP"` does not
+work: `<` is run by your own shell and not by `sudo`, and your user may not read `/var/backups/risk`.
 
-### Typisk situation: en migration fejlede halvvejs
+### Typical situation: a migration failed halfway
 
-`risk-deploy` stopper så med `migrationen fejlede - API'et er ikke ændret. Backup: <fil>`, og `.env` er sat
-tilbage til den forrige version. API'et kører stadig, men databasen kan være halvt migreret.
+`risk-deploy` then stops with `the migration failed - the API is unchanged. Backup: <file>`, and `.env` has been set back to the previous version. The API is still running, but the database may be half migrated.
 
-1. Find backuppen fra fejlbeskeden eller den nyeste til miljøet:
+1. Find the backup from the error message, or the newest one for the environment:
 
    ```bash
    sudo ls -lt /var/backups/risk/ | head
    ENV=prod
-   BACKUP=/var/backups/risk/prod-20261128T120000.dump    # ret til den rigtige fil
+   BACKUP=/var/backups/risk/prod-20261128T120000.dump    # change to the right file
    ```
 
-2. Tjek, at filen kan læses, før noget slettes:
+2. Check that the file can be read before anything is deleted:
 
    ```bash
    sudo cat "$BACKUP" | sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db pg_restore --list | head
    ```
 
-3. Stop API'et, så ingen forbindelser holder databasen åben:
+3. Stop the API, so no connections keep the database open:
 
    ```bash
    sudo docker compose -f /opt/risk/$ENV/compose.yml stop api
    ```
 
-4. Gendan. `--create --clean` sletter databasen `risk` og laver den igen ud fra backuppen, inklusive ejer
-   (`risk_migrator`) og rettigheder. Det fjerner også tabeller, som en halv migration nåede at oprette.
-   Rollerne (`risk_migrator` og `risk_app`) ligger ikke i backuppen. De hører til miljøets egen
-   Postgres-instans og findes i forvejen, fordi `initdb/01-roles.sh` oprettede dem, da volumen var ny.
+4. Restore. `--create --clean` drops the `risk` database and creates it again from the backup, including the owner
+   (`risk_migrator`) and privileges. It also removes tables that a half migration managed to create.
+   The roles (`risk_migrator` and `risk_app`) are not in the backup. They belong to the environment's own
+   Postgres instance and already exist, because `initdb/01-roles.sh` created them when the volume was new.
 
    ```bash
    sudo cat "$BACKUP" | sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db \
      pg_restore -U postgres -d postgres --create --clean --if-exists --exit-on-error
    ```
 
-5. Tjek data, og start API'et igen:
+5. Check the data, and start the API again:
 
    ```bash
    sudo docker compose -f /opt/risk/$ENV/compose.yml exec -T db \
@@ -343,9 +342,9 @@ tilbage til den forrige version. API'et kører stadig, men databasen kan være h
    curl -fsS https://<SERVER_IP>/api/map >/dev/null && echo OK    # :8443 for dev
    ```
 
-   Den nyeste migration i historikken skal være den, der var før det fejlede deploy.
+   The newest migration in the history must be the one from before the failed deploy.
 
-### Hvis hele maskinen er tabt
+### If the whole machine is lost
 
-Backupperne ligger på samme VM som databaserne. Er maskinen tabt, er backupperne også tabt. Det er en kendt
-begrænsning: en rigtig løsning ville kopiere dem til et andet sted efter hver backup.
+The backups live on the same VM as the databases. If the machine is lost, the backups are lost too. That is a known
+limitation: a real solution would copy them somewhere else after every backup.

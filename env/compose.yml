@@ -58,14 +58,14 @@ services:
       Jwt__Issuer: ${PUBLIC_URL:?PUBLIC_URL mangler}
       Jwt__Audience: risk-${ENV_NAME}
       ReverseProxy__Network: ${EDGE_SUBNET:?EDGE_SUBNET mangler}
-      # Metrics sendes med OTLP til Prometheus i monitoring-projektet
+      # Metrics are sent with OTLP to Prometheus in the monitoring project
       OTEL_EXPORTER_OTLP_ENDPOINT: http://risk-prometheus:9090/api/v1/otlp
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
       OTEL_SERVICE_NAME: risk-api
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENV_NAME}
       OTEL_METRIC_EXPORT_INTERVAL: "15000"
-      # Mails med bekræftelse og nulstilling af password, via Brevos HTTP-API (port 443).
-      # Linkene i mailene peger på PUBLIC_URL. API'et starter ikke, hvis noget mangler.
+      # Confirmation and password reset mails, via Brevo's HTTP API (port 443).
+      # The links in the mails point to PUBLIC_URL. The API does not start if anything is missing.
       Email__Provider: Brevo
       Email__PublicUrl: ${PUBLIC_URL:?PUBLIC_URL mangler}
       Email__FromAddress: ${MAIL_FROM:?MAIL_FROM mangler i .env}
@@ -78,7 +78,7 @@ services:
       - source: brevo_api_key
         target: Email__Brevo__ApiKey
     tmpfs: [/tmp]
-    # Metrics er miljøets eget netværk til Prometheus
+    # Metrics is the environment's own network to Prometheus
     networks: [backend, edge, metrics]
     depends_on:
       db:
@@ -102,7 +102,7 @@ networks:
   edge:
     external: true
     name: ${EDGE_NETWORK:?EDGE_NETWORK mangler}
-  # Oprettes af monitoring/compose.yml, som derfor skal startes først
+  # Created by monitoring/compose.yml, which therefore must be started first
   metrics:
     external: true
     name: ${METRICS_NETWORK:?METRICS_NETWORK mangler}
@@ -117,5 +117,5 @@ secrets:
   migrator_connection:  { file: ./secrets/migrator_connection }
   api_connection:       { file: ./secrets/api_connection }
   jwt_key:              { file: ./secrets/jwt_key }
-  # Lægges ind i hånden (se README, "Mails fra API'et"). gen-secrets.sh kan ikke lave den.
+  # Added by hand (see the README, "Mail from the API"). gen-secrets.sh cannot create it.
   brevo_api_key:        { file: ./secrets/brevo_api_key }
