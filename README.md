@@ -37,6 +37,7 @@ Restart `npm run dev` afterwards. The data on dev is shared with the rest of the
 | `system/journald.conf.d/risk-size.conf` | `/etc/systemd/journald.conf.d/risk-size.conf` | The journal may take up at most 200 MB (about a month of logs). Without the limit journald uses 10 % of the disk |
 | `monitoring/` | `/opt/risk/monitoring/` | Prometheus and Grafana. See [monitoring/README.md](monitoring/README.md) |
 | `dora/`, `.github/workflows/dora.yml` | runs on GitHub | The DORA numbers every Monday |
+| `measurements/` | not copied | Lighthouse, k6 and DORA results for the report. See [measurements/README.md](measurements/README.md) |
 
 Database backups live in `/var/backups/risk/` and the deploy log in `/var/log/risk-deploy.log`.
 
