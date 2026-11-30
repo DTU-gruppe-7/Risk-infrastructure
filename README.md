@@ -1,8 +1,8 @@
 # Risk-infrastructure
 
 The server setup for Risk: Caddy, the two environments (dev and prod), monitoring, the deploy script and the DORA numbers.
-The repo is private because it describes the server in detail. Secrets never live here: they are
-generated on the server and only live there.
+The repo is public. That is safe because secrets never live here: they are generated on the server and only
+live there.
 
 ## Addresses
 
@@ -54,7 +54,8 @@ The commands are run as the admin user with `sudo`. Keep an SSH connection open 
 
 ### 2. Copy the repo up
 
-The repo is private, so it is copied from your own machine instead of being cloned on the server:
+Only the folders the server needs are copied from your own machine, so the server has no git checkout to keep up to
+date:
 
 ```bash
 scp -r caddy env bin system monitoring user@<SERVER_IP>:~/risk-infra/
@@ -275,7 +276,7 @@ sudo docker exec risk-caddy caddy reload --config /etc/caddy/Caddyfile
 
 Caddy, Postgres, Prometheus and Grafana are pinned to a digest in the compose files (`<name>:<version>@sha256:…`).
 So they do not get security updates by themselves, and the repo has no Dependabot. Dependabot could
-keep the compose files up to date, but that costs Actions minutes in a private repo. An update is made by hand:
+keep the compose files up to date, but it is not set up here yet. An update is made by hand:
 
 1. Find the digest for the new version: `docker buildx imagetools inspect <name>:<version>` (the `Digest:` line).
 2. Edit the compose file, and activate it according to the table above. Dev first for `env/compose.yml`.
