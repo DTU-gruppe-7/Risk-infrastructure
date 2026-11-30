@@ -62,7 +62,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://risk-prometheus:9090/api/v1/otlp
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
       OTEL_SERVICE_NAME: risk-api
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENV_NAME}
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ENV_NAME},service.instance.id=${ENV_NAME}
       OTEL_METRIC_EXPORT_INTERVAL: "15000"
       # Confirmation and password reset mails, via Brevo's HTTP API (port 443).
       # The links in the mails point to PUBLIC_URL. The API does not start if anything is missing.
