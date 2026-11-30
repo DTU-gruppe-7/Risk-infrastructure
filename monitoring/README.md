@@ -33,6 +33,8 @@ The setup lives in `env/compose.yml` as `OTEL_*` variables on the API container.
 
 The environment is sent as the resource attribute `deployment.environment.name`. Prometheus turns it into the label `deployment_environment_name` with the value `dev` or `prod` (see `otlp.promote_resource_attributes` in `prometheus.yml`).
 
+The environment is also sent as `service.instance.id`. Prometheus uses it as the label `instance`, so it is also `dev` or `prod`. The dashboard below filters on `instance`. Metrics from before that date have no `instance` label and do not show up when the dashboard filters on it.
+
 The API sends:
 
 - ASP.NET Core: requests, response times and status codes
@@ -73,9 +75,17 @@ Use them in **Explore** with Prometheus as the data source and **Code** as the m
 
 ### Dashboard
 
-The .NET team's ASP.NET Core dashboard: **Dashboards → New → Import → ID `19924`**, with Prometheus as the data source and `job` set to `risk-api`.
+We use the .NET team's ASP.NET Core dashboard. It is imported by hand and lives in Grafana's volume (`grafana_data`), not in this repo. It survives restarts, but not a lost volume.
 
-The dashboard also filters on the `instance` label. If the graphs are empty, add `service.instance.id=${ENV_NAME}` to `OTEL_RESOURCE_ATTRIBUTES` in `env/compose.yml`, and recreate the API container. Prometheus uses `service.instance.id` as `instance`.
+To import it again:
+
+1. **Dashboards → New → Import**, enter ID `19924` and click **Load**. If the server cannot reach grafana.com, download the JSON from the dashboard's page on grafana.com in your own browser and upload it on the same page.
+2. Choose **Prometheus** as the data source, and click **Import**.
+3. At the top of the dashboard, set `job` to `risk-api` and `instance` to `dev` or `prod`.
+
+The dashboard only shows ASP.NET Core's own metrics. Our own metrics can be added as panels with **Edit → Add → Visualization**, Prometheus in **Code** mode, using the queries in "Useful queries" above with `deployment_environment_name="prod"` (or `dev`) as a filter.
+
+Keep a copy after changes: **Share → Export → Save to file**.
 
 ## Alerts
 
@@ -210,6 +220,10 @@ docker inspect risk-dev-api --format '{{range $k, $v := .NetworkSettings.Network
 
 # Has Prometheus received anything from the environment? Must give ["dev"] and/or ["prod"].
 docker exec risk-prometheus wget -qO- http://localhost:9090/api/v1/label/deployment_environment_name/values
+
+# Is the instance label there? Must also give "dev" and/or "prod". If not, the dashboard is empty:
+# check that OTEL_RESOURCE_ATTRIBUTES contains service.instance.id (see the first command).
+docker exec risk-prometheus wget -qO- http://localhost:9090/api/v1/label/instance/values
 
 # Errors from the export in the API
 docker logs --tail 50 risk-dev-api 2>&1 | grep -iE 'otlp|export|telemetry'
